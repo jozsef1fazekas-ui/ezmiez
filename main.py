@@ -1,41 +1,90 @@
-"""All-in-one DCL -> Gage R&R builder (Python 3.9+, openpyxl).
-
-Run from any working directory. Input folders 1..10 (or 01..10) are next to the script
-(or executable), unless --root is supplied. Run --help for options.
-"""
 from pathlib import Path
-from dataclasses import dataclass
-import argparse
 import csv
-import sys
-import traceback
-import os
-import tempfile
-import re
-
+import argparse
+from dataclasses import replace
+# Defer dependency errors to main(), so a console EXE can display them and pause.
 DEPENDENCY_ERROR = None
 try:
     from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
     from tolerance_policy import (Spec, calculate_spec, scalar, MISSING, resolve_policy,
                                   write_limit_audit, check_review)
 except ImportError as exc:
     DEPENDENCY_ERROR = exc
+import re
+import sys
+import traceback
+import os
+import tempfile
 
-ROOT = (Path(sys.executable) if getattr(sys, "frozen", False)
-        else Path(__file__)).resolve().parent
-TEMPLATE_FILE = Path(r"\\nas1\minbizt4\!Felhasználók\Fazekas\base_rr.xlsx")
-SHEET_NAME = "FICHIER DE MESU"
-GROUP_SIZE = 50                       # characteristics per workbook
-FOLDER_COUNT = 10
-FILES_PER_FOLDER = 10                 # sample template uses 100 fixed slots
-FIRST_COL = 6                         # F
-FIRST_ROW = 5
+
+# ==========================================================
+# ROOT DIRECTORY
+# Works as .py and PyInstaller .exe
+# ==========================================================
+
+if getattr(sys, "frozen", False):
+    ROOT = Path(sys.executable).resolve().parent
+else:
+    ROOT = Path(__file__).resolve().parent
+
+BASE_CPK_FILE = Path(
+    r"\\nas1\minbizt4\!Felhasználók\Fazekas\base_cpk.xlsx"
+)
+
+
+# ==========================================================
+# DEBUG
+# ==========================================================
+
 DEBUG = True
+
 
 def log(msg):
     if DEBUG:
         print(f"[DEBUG] {msg}")
 
+
+# ==========================================================
+# HELPERS
+# ==========================================================
+# A single numeric measurement, optionally followed by a unit.
+# Do not extract the first half of composite values such as 0.59_0.41.
+def extract_numeric(text):
+    return scalar(text)[0]
+
+
+def read_dcl(file):
+    """Parse every record exactly once; never silently drop a test."""
+    records = []
+    with file.open("r", encoding="utf-8-sig", newline="") as fin:
+        reader = csv.reader(fin, skipinitialspace=True, strict=True)
+        if next(reader, None) is None:
+            raise ValueError(f"Empty DCL: {file.name}")
+        for fields in reader:
+            parts = [x.strip() for x in fields]
+            if not any(parts):
+                continue
+            if len(parts) != 6 or not parts[1]:
+                raise ValueError(
+                    f"{file.name}:{reader.line_num}: expected six DCL fields "
+                    f"and a nonempty test name, got {parts!r}"
+                )
+            records.append(tuple(parts))
+    if not records:
+        raise ValueError(f"No test records in {file.name}")
+    return records
+
+
+def signature(record):
+    # Keep repeated test names as separate rows. Nominal and raw
+    # tolerances must also agree at each position across all files.
+    return (record[1], record[3], record[4], record[5])
+
+
+# Exact characteristic names observed as process commands or status steps
+# in the supplied FCT samples. Do not suppress a genuine numeric tolerance
+# merely because the nominal is zero or the readings happen to be constant.
 PROCESS_STEP_NAMES = frozenset({
     "ARDUINO_COMM_CLOSE",
     "ARDUINO_COMM_OPEN",
@@ -86,368 +135,427 @@ PROCESS_STEP_NAMES = frozenset({
     "TRI13V5_TI",
 })
 
-SPLIT_COORDINATE_PATTERN = re.compile(
-    r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)_[XY]$", re.I
-)
 
-def classify_spec(rec, index, policy):
-    """Match the checked Cpk classification without changing shared policy."""
-    if (rec.name.casefold() == "vtaepn[]"
-            and rec.nominal.casefold() == "nom_nom"
-            and rec.lower == rec.upper and rec.lower.casefold() not in MISSING
-            and scalar(rec.lower)[0] is None):
+def non_measurement_spec(record, index=1, policy=None):
+    """Return a spec and classification; preserve original metadata in audit."""
+    _, name, _, nominal, lower, upper = record
+    # ICT part/program identifier: equal, nonnumeric expected identifiers
+    # are categorical, not lower/upper engineering specification limits.
+    if (name.casefold() == "vtaepn[]"
+            and nominal.casefold() == "nom_nom"
+            and lower == upper and lower.casefold() not in MISSING
+            and scalar(lower)[0] is None):
         return Spec("none", None, None,
                     "categorical identifier; raw expected text retained"), "categorical"
-    spec = calculate_spec(index, rec.name, rec.nominal, rec.lower, rec.upper, policy)
-    if (rec.name.upper() in PROCESS_STEP_NAMES and scalar(rec.nominal)[0] == 0
+    spec = calculate_spec(index, name, nominal, lower, upper, policy)
+    # Recognized command with placeholder zero-width limits. If a future
+    # record carries genuine nonzero-width limits, do not silently hide them.
+    if (name.upper() in PROCESS_STEP_NAMES and scalar(nominal)[0] == 0
             and spec.lsl == 0 and spec.usl == 0):
         return Spec("none", None, None,
                     "process step; placeholder zero-width limits suppressed"), "process"
-    if (SPLIT_COORDINATE_PATTERN.search(rec.name)
-            and spec.lsl is None and spec.usl is None):
-        return spec, "coordinate"
-    return spec, "measurement"
-
-@dataclass(frozen=True)
-class Record:
-    name: str
-    measurement: str
-    nominal: str
-    lower: str
-    upper: str
-
-    @property
-    def signature(self):
-        return self.name, self.nominal, self.lower, self.upper
-
-def measurement(raw):
-    n, _ = scalar(raw)
-    if n is not None:
-        return n
-    return None if raw.strip().lower() in MISSING else raw
-
-def read_dcl(path):
-    """Single header record; never discard the first measurement."""
-    records = []
-    with path.open("r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.reader(f, skipinitialspace=True, strict=True)
-        if not any(next(reader, [])):
-            raise ValueError(f"{path}: empty file")
-        for fields in reader:
-            fields = [x.strip() for x in fields]
-            if not any(fields):
-                continue
-            if len(fields) != 6 or not fields[1]:
-                raise ValueError(
-                    f"{path}:{reader.line_num}: expected six fields "
-                    f"(status, name, measured, nominal, LCL, UCL); got {fields!r}"
-                )
-            records.append(Record(*fields[1:]))
-    if not records:
-        raise ValueError(f"{path}: no measurement records")
-    return records
-
-def write_table(path, rows, delimiter=";"):
-    with path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, delimiter=delimiter, lineterminator="\n")
-        writer.writerows(rows)
-
-def set_cell(ws, r, c, value):
-    cell = ws.cell(r, c)
-    cell.value = value
-    if isinstance(value, str):
-        cell.data_type = "s"          # literal text, not an Excel formula
-
-def numbered_folder(root, folder_no):
-    plain = root / str(folder_no)
-    padded = root / f"{folder_no:02d}"
-    if plain != padded and plain.is_dir() and padded.is_dir():
-        raise ValueError(f"Both {plain} and {padded} exist; keep one directory for each sample number")
-    return plain if plain.is_dir() else padded if padded.is_dir() else plain
+    return spec, ""
 
 
-def discover(root, allow_incomplete):
-    slots = []
-    for folder_no in range(1, FOLDER_COUNT + 1):
-        folder = numbered_folder(root, folder_no)
-        files = []
-        # Windows is case in-sensitive; also recognize uppercase extension on Linux.
-        if folder.is_dir():
-            files = sorted((x for x in folder.iterdir()
-                            if x.is_file() and x.suffix.lower() == ".dcl"),
-                           key=lambda x: (x.name.casefold(), x.name))
-        print(f"Folder {folder_no:2} ({folder.name}): {len(files)} DCL files")
-        if len(files) > FILES_PER_FOLDER:
-            raise ValueError(f"{folder}: more than {FILES_PER_FOLDER} files")
-        if len(files) != FILES_PER_FOLDER and not allow_incomplete:
-            raise ValueError(
-                f"{folder}: expected {FILES_PER_FOLDER} files for the 10x10 "
-                "template. Use --allow-incomplete only for import previews."
-            )
-        slots.extend(files + [None]*(FILES_PER_FOLDER-len(files)))
-    if not any(slots):
-        raise ValueError("No DCL files found in numbered folders 1..10")
-    return slots
+def record_spec(record, index=1, policy=None):
+    _, what, _, nominal, lcl, ucl = record
+    try:
+        return non_measurement_spec(record, index, policy)[0]
+    except ValueError as e:
+        raise ValueError(f"Characteristic #{index} {what}: {e}") from e
 
-def collect(slots, policy=None):
-    reference = None
-    reference_path = None
-    parsed = []
-    units = []
-    for path in slots:
-        if path is None:
-            parsed.append(None)
-            continue
-        data = read_dcl(path)
-        if reference is None:
-            reference, reference_path = data, path
-            print(f"Reference DCL: {path}")
-            units = [set() for _ in reference]
-        if len(data) != len(reference):
-            raise ValueError(f"{path}: {len(data)} tests, expected {len(reference)} "
-                             f"from {reference_path}; no padding or shifting of tests")
-        for idx, (rec, ref) in enumerate(zip(data, reference), 1):
-            if rec.signature != ref.signature:
-                raise ValueError(f"{path}: characteristic #{idx} mismatch\n"
-                                 f"Expected {ref.signature!r}\nFound {rec.signature!r}")
-            _, unit = scalar(rec.measurement)
-            _, nom_unit = scalar(rec.nominal)
-            if unit:
-                units[idx-1].add(unit)
-            if nom_unit:
-                units[idx-1].add(nom_unit)
-            if len(units[idx-1]) > 1:
-                raise ValueError(f"{path}: #{idx} {rec.name}: conflicting units "
-                                 f"{sorted(units[idx-1])}; normalize at source")
-        parsed.append(data)
-        log(f"{path.parent.name}/{path.name}: {len(data)} records validated")
-    raw = [[data[i].measurement if data is not None else ""
-            for data in parsed] for i in range(len(reference))]
-    values = [[measurement(x) for x in row] for row in raw]
-    specs = []
-    classifications = []
-    for i, rec in enumerate(reference, 1):
-        try:
-            spec, classification = classify_spec(rec, i, policy)
-            specs.append(spec)
-            classifications.append(classification)
-        except ValueError as e:
-            raise ValueError(f"Characteristic #{i} {rec.name}: {e}") from e
-    return reference, raw, values, specs, classifications
 
-def write_audit(root, slots, records, specs):
-    write_table(root/"rr_sources.csv", [
-        ["excel_row", "folder", "repeat_slot", "file"],
-        *[[FIRST_ROW+i, i//FILES_PER_FOLDER+1, i%FILES_PER_FOLDER+1,
-           str(path.relative_to(root)) if path else ""]
-          for i, path in enumerate(slots)]
-    ], ",")
-    write_limit_audit(root/"rr_limit_audit.csv",
-                      ((r.name, r.nominal, r.lower, r.upper) for r in records), specs)
+def calculate_limits(record, index=1, policy=None):
+    spec = record_spec(record, index, policy)
+    return spec.lsl, spec.usl, spec.mode
 
-def write_characteristic_audit(root, records, values, specs, classifications, slots):
-    """Distinguish numeric-study candidates from excluded/preview columns."""
-    rows = []
-    present = [i for i, path in enumerate(slots) if path is not None]
-    for i, (rec, vals, spec, kind) in enumerate(zip(records, values, specs, classifications)):
-        numeric = sum(isinstance(vals[j], (int, float)) for j in present)
-        missing = sum(vals[j] is None for j in present)
-        text = len(present) - numeric - missing
-        if kind in ("process", "categorical"):
-            status = "EXCLUDED_NONMEASUREMENT"
-        elif len(present) != FOLDER_COUNT * FILES_PER_FOLDER or missing or text:
-            status = "INCOMPLETE_OR_NONNUMERIC"
-        elif spec.review:
-            status = "REVIEW_LIMITS"
-        elif spec.lsl is None or spec.usl is None:
-            status = "NUMERIC_WITHOUT_TWO_SIDED_TOLERANCE"
-        else:
-            status = "NUMERIC_CANDIDATE"
-        start = i // GROUP_SIZE * GROUP_SIZE
-        rows.append([i+1, rec.name, kind, status, numeric, missing, text,
-                     len(slots)-len(present), spec.lsl, spec.usl,
-                     f"generated__rr_{start+1}_{min(start+GROUP_SIZE,len(records))}.xlsx",
-                     FIRST_COL+i%GROUP_SIZE])
-    write_table(root/"rr_characteristic_audit.csv", [
-        ["index", "characteristic", "classification", "import_status",
-         "numeric_observations", "missing_observations", "text_observations",
-         "empty_file_slots", "lsl", "usl", "workbook", "excel_column_number"],
-        *rows], ",")
-    return rows
 
-def write_intermediates(root, records, raw, specs):
-    # Keep the original transposed limits format, and merged test rows.
-    columns = [
-        ("what", [r.name for r in records]),
-        ("nominal", [r.nominal for r in records]),
-        ("lsl", [r.lower for r in records]),
-        ("usl", [r.upper for r in records]),
-        ("calc_lsl", [s.lsl for s in specs]),
-        ("calc_usl", [s.usl for s in specs]),
-    ]
-    write_table(root/"limits.txt", ([name, *values] for name, values in columns))
-    write_table(root/"merged.txt", raw)
-    for j in range(FOLDER_COUNT):
-        folder = numbered_folder(root, j+1)
-        if folder.is_dir():
-            a, b = j*FILES_PER_FOLDER, (j+1)*FILES_PER_FOLDER
-            write_table(folder/"output_multi_col.txt", (row[a:b] for row in raw))
+def measurement_value(raw):
+    num = extract_numeric(raw)
+    if num is not None:
+        return num
+    # Keep PASS/FAIL and other nonnumeric measurements as text.
+    return raw if raw.strip().lower() not in MISSING else None
 
-def generate_workbooks(root, template, records, values, specs, classifications, staging):
-    outputs = []
-    for start in range(0, len(records), GROUP_SIZE):
-        end = min(start + GROUP_SIZE, len(records))
-        wb = load_workbook(template)
-        try:
-            if SHEET_NAME not in wb.sheetnames:
-                raise ValueError(f"Template has no sheet {SHEET_NAME!r}")
-            ws = wb[SHEET_NAME]
-            # Keep raw values of excluded process/categorical records outside
-            # the calculation input sheet; keep characteristic positions fixed.
-            raw_sheet = None
-            title = "RR NONMEASUREMENT"
-            if title in wb.sheetnames:
-                raise ValueError(f"Template already contains reserved sheet {title!r}; use clean base_rr.xlsx")
-            if any(k in ("process", "categorical") for k in classifications[start:end]):
-                raw_sheet = wb.create_sheet(title)
-                raw_sheet.cell(1, 1, "Excluded from numeric R&R; same row/column positions as input.")
-                raw_sheet.cell(4, 1, "Repeat slot")
-                for slot in range(FOLDER_COUNT * FILES_PER_FOLDER):
-                    raw_sheet.cell(FIRST_ROW+slot, 1, slot+1)
-            # Clear old data even when reusing a previously populated template.
-            # Preserve styles, labels, row 4 units, and the other sheets/formulas.
-            for c in range(FIRST_COL, FIRST_COL+GROUP_SIZE):
-                for r in (1, 2, 3, *range(FIRST_ROW, FIRST_ROW+FOLDER_COUNT*FILES_PER_FOLDER)):
-                    ws.cell(r,c).value = None
-            for c, i in enumerate(range(start,end), FIRST_COL):
-                spec = specs[i]
-                for r, v in enumerate((records[i].name, spec.lsl, spec.usl), 1):
-                    set_cell(ws, r, c, v)
-                if classifications[i] in ("process", "categorical"):
-                    set_cell(raw_sheet, 2, c, records[i].name)
-                    set_cell(raw_sheet, 3, c, classifications[i])
-                    for r, v in enumerate(values[i], FIRST_ROW):
-                        set_cell(raw_sheet, r, c, v)
-                else:
-                    for r, v in enumerate(values[i], FIRST_ROW):
-                        set_cell(ws, r, c, v)
-            if wb.calculation is not None:
-                wb.calculation.fullCalcOnLoad = True
-                wb.calculation.forceFullCalc = True
-            output = root / f"generated__rr_{start+1}_{end}.xlsx"
-            wb.save(staging / output.name)
-            outputs.append(output)
-            log(f"Prepared: {output.name} ({end-start} characteristics)")
-        finally:
-            wb.close()
-    for output in outputs:
-        os.replace(staging / output.name, output)
-        print(f"Created: {output.name}")
-    return outputs
 
+
+# Split coordinates are ordinary scalar DCL records created by the separate
+# dcl_coordinate_check.py tool. Only the analysis display is special here.
+SPLIT_COORDINATE_PATTERN = re.compile(
+    r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)_[XY]$", re.IGNORECASE
+)
+RAW_COORDINATE_PATTERN = re.compile(
+    r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)$", re.IGNORECASE
+)
+
+
+def write_coordinate_formulas(ws, r):
+    # Name only for coordinates, categorical identifiers, and process steps.
+    # Raw sample values remain in the input matrix; analysis fields stay blank.
+    ws.cell(r, 1).value = f'=IF(M{r}="","",M{r})'
+    for c in range(2, 13):
+        ws.cell(r, c).value = None
+
+def write_formulas(ws, r, last_col, suppress_capability=False):
+    """Original Cpk layout with guards for undefined/non-numeric results."""
+    data = f"Q{r}:{last_col}{r}"
+    formulas = {
+        1: f'=IF(M{r}="","",M{r})',
+        2: (f'=IF(COUNT(D{r}:E{r})=0,"",'
+            f'MAX(0,MIN(D{r}:E{r})))'),
+        3: (f'=IF(AND(ISNUMBER(N{r}),ISNUMBER(O{r}),'
+            f'ISNUMBER(G{r}),G{r}>0),(O{r}-N{r})/(6*G{r}),"")'),
+        4: (f'=IF(AND(ISNUMBER(N{r}),ISNUMBER(F{r}),'
+            f'ISNUMBER(G{r}),G{r}>0),(F{r}-N{r})/(3*G{r}),"")'),
+        5: (f'=IF(AND(ISNUMBER(O{r}),ISNUMBER(F{r}),'
+            f'ISNUMBER(G{r}),G{r}>0),(O{r}-F{r})/(3*G{r}),"")'),
+        6: f'=IF(COUNT({data})>0,AVERAGE({data}),"")',
+        7: f'=IF(COUNT({data})>1,STDEV({data}),"")',
+        8: f'=IF(COUNT({data})>0,MAX({data}),"")',
+        9: f'=IF(COUNT({data})>0,MIN({data}),"")',
+        10: f'=IF(COUNT({data})>0,H{r}-I{r},"")',
+        11: f'=IF(ISNUMBER(N{r}),N{r},"")',
+        12: f'=IF(ISNUMBER(O{r}),O{r},"")',
+    }
+    if suppress_capability:
+        # A zero-width specification cannot yield a meaningful capability
+        # index. Keep descriptive statistics and both limits for review.
+        for c in range(2, 6):
+            formulas[c] = None
+    for c, formula in formulas.items():
+        ws.cell(r, c).value = formula
+
+
+# ==========================================================
+# MAIN
+# ==========================================================
 def main(argv=None):
     global DEBUG
     if DEPENDENCY_ERROR is not None:
-        raise RuntimeError("R&R dependencies could not be imported") from DEPENDENCY_ERROR
-    parser = argparse.ArgumentParser(description=__doc__)
+        raise RuntimeError("Cpk dependencies could not be imported") from DEPENDENCY_ERROR
+    parser = argparse.ArgumentParser(description="DCL to Cpk builder; reads every .dcl directly in the root directory")
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--template", type=Path, default=TEMPLATE_FILE)
+    parser.add_argument("--template", type=Path, default=BASE_CPK_FILE)
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches input root, then script/EXE directory")
-    parser.add_argument("--allow-incomplete", action="store_true",
-                        help="Allow missing samples, leaving their fixed slots blank; preview only")
-    parser.add_argument("--accept-inferred", action="store_true",
-                        help="Retain intentional zero-width specifications after reviewing audit")
+    review_options = parser.add_mutually_exclusive_group()
+    review_options.add_argument("--accept-inferred", action="store_true",
+                                help="Legacy compatibility; zero-width rows are retained without capability indices")
+    review_options.add_argument("--strict-limits", action="store_true",
+                                help="Stop workbook generation when any specification requires review")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
-    parser.add_argument("--check", action="store_true", help="Validate inputs and write audits without generating workbooks")
     args = parser.parse_args(argv)
     DEBUG = not args.quiet
     root = args.root.resolve()
-    template = args.template.resolve()
     if not root.is_dir():
         raise FileNotFoundError(root)
-    print("="*70 + "\nRR GENERATOR - ALL IN ONE\n" + "="*70)
-    config = args.tolerance_config
-    if config is None and not (root/"tolerance_config.json").exists():
-        adjacent = ROOT/"tolerance_config.json"
+    input_folder = root
+    merged_file = root / "merged.txt"
+    limits_file = root / "limits.txt"
+    base_cpk_file = args.template.resolve()
+    output_cpk_file = root / "gen_cpk.xlsx"
+    print("=" * 70)
+    print("CPK GENERATOR")
+    print("=" * 70)
+    config_path = args.tolerance_config
+    if config_path is None and not (root / "tolerance_config.json").exists():
+        adjacent = ROOT / "tolerance_config.json"
         if adjacent.is_file():
-            config = adjacent
-    policy = resolve_policy(root, config)
-    log(f"ROOT             = {root}")
+            config_path = adjacent
+    policy = resolve_policy(root, config_path)
     log(f"FROZEN           = {getattr(sys, 'frozen', False)}")
-    log(f"TEMPLATE         = {template}")
-    log(f"EXPECTED SLOTS   = {FOLDER_COUNT} x {FILES_PER_FOLDER}")
-    log(f"MODE             = {'CHECK' if args.check else 'GENERATE'}")
-    if list(root.glob("generated__rr_*.xlsx")):
-        print("NOTICE: existing R&R reports may be from an earlier run; check completion and timestamps.")
-    print(f"Searching numbered folders in: {root}")
-    slots = discover(root, args.allow_incomplete)
-    records, raw, values, specs, classifications = collect(slots, policy)
-    write_audit(root, slots, records, specs)
-    audit_rows = write_characteristic_audit(root, records, values, specs, classifications, slots)
-    for kind in ("process", "categorical", "coordinate"):
-        print(f"{kind.capitalize()} characteristics: {classifications.count(kind)}")
-    print("Characteristic eligibility audit: rr_characteristic_audit.csv")
-    if any(k in ("process", "categorical") for k in classifications):
-        print("NOTICE: on workbook generation, nonmeasurement observations are retained "
-              "in merged.txt and RR NONMEASUREMENT; calculation input observations are blank.")
-    if any(row[3] != "NUMERIC_CANDIDATE" for row in audit_rows):
-        print("WARNING: review rr_characteristic_audit.csv; not every column is eligible "
-              "for tolerance-based numerical R&R. Template formulas may not handle blank inputs.")
+    if output_cpk_file.exists():
+        print("NOTICE: an existing gen_cpk.xlsx will be replaced only on successful workbook save. "
+              "If this run fails, do not use the older report as current.")
 
-    count = sum(x is not None for x in slots)
-    review = [(i,r,s) for i,(r,s) in enumerate(zip(records,specs),1) if s.review]
-    print(f"DCL files: {count} | Characteristics: {len(records)} | "
-          f"Measurement positions imported: {count*len(records)}")
-    print(f"Limit modes requiring review: {len(review)} (rr_limit_audit.csv)")
-    for i,r,s in review:
-        print(f"REVIEW #{i} {r.name}: {s.mode} -> {s.lsl}, {s.usl} ({s.reason})")
-    for mode in ('absolute', 'percent', 'none'):
-        print(f'{mode} limits: {sum(s.mode == mode for s in specs)}')
-    check_review(specs, args.accept_inferred)
-    if args.check:
-        print("Check complete: no workbooks generated and no DCL files changed.")
-        return []
-    if not template.is_file():
-        raise FileNotFoundError(f"Template not found: {template}")
-    planned = [root / f"generated__rr_{start+1}_{min(start+GROUP_SIZE,len(records))}.xlsx"
-               for start in range(0,len(records),GROUP_SIZE)]
-    if template in [path.resolve() for path in planned]:
-        raise ValueError("The template is also an output filename. Copy it to "
-                         "base_rr.xlsx or select a separate template path.")
-    if count != len(slots):
-        print("WARNING: incomplete study; generated workbooks are import previews only.")
-    non_numeric = sum(x is not None and not isinstance(x,(int,float))
-                      for row in values for x in row)
-    if non_numeric:
-        print(f"WARNING: {non_numeric} text observations preserved; "
-              "not valid for numerical Gage R&R.")
-    write_intermediates(root, records, raw, specs)
-    with tempfile.TemporaryDirectory(prefix=".rr_stage_", dir=root) as tmp:
-        outputs = generate_workbooks(root, template, records, values, specs,
-                                     classifications, Path(tmp))
-    stale = set(root.glob("generated__rr_*.xlsx")) - set(outputs)
-    if stale:
-        print("WARNING: older R&R workbooks remain in the directory: "
-              + ", ".join(x.name for x in sorted(stale)))
-    print(f"Done. {len(outputs)} workbook(s).")
-    return outputs
+    for name, path in (
+        ("ROOT", root), ("INPUT_FOLDER", input_folder),
+        ("MERGED_FILE", merged_file), ("LIMITS_FILE", limits_file),
+        ("BASE_CPK_FILE", base_cpk_file), ("OUTPUT_CPK_FILE", output_cpk_file)
+    ):
+        log(f"{name:16} = {path}")
 
-if __name__ == "__main__":
+    if not input_folder.exists():
+        raise FileNotFoundError(f"Input folder not found:\n{input_folder}")
+
+    dcl_files = sorted((f for f in input_folder.iterdir()
+                        if f.is_file() and f.suffix.lower() == ".dcl"),
+                       key=lambda f: (f.name.casefold(), f.name))
+    amount_of_dcl = len(dcl_files)
+    print(f"DCL files found directly in root: {amount_of_dcl}")
+    if not dcl_files:
+        raise ValueError(f"No DCL files found directly in {input_folder}")
+
+    # The first DCL in the existing filename sort order is authoritative.
+    # Exclude entire incompatible samples, never mix or overwrite their specs.
+    reference_file = dcl_files[0]
+    reference = read_dcl(reference_file)
+    expected = [signature(r) for r in reference]
+    print(f"Reference DCL: {reference_file.name}")
+    accepted_files = []
+    all_measurements = []
+    units = [set() for _ in reference]
+    audit = []
+    for file in dcl_files:
+        records = reference if file == reference_file else read_dcl(file)
+        if len(records) != len(reference):
+            reason = (f"Record count differs: expected {len(reference)}, "
+                      f"actual {len(records)}")
+            audit.append((file.name, "REJECTED", reference_file.name,
+                          len(records), "", "", "", "", reason))
+            print(f"[SKIP] {file.name}: {reason}")
+            continue
+
+        differences = [(i, exp, signature(record))
+                       for i, (record, exp) in enumerate(zip(records, expected), 1)
+                       if signature(record) != exp]
+        if differences:
+            i, exp, actual = differences[0]
+            reason = "Test name, nominal or raw tolerance differs"
+            audit.append((file.name, "REJECTED", reference_file.name,
+                          len(records), len(differences), i, repr(exp),
+                          repr(actual), reason))
+            print(f"[SKIP] {file.name}: record {i}, {len(differences)} "
+                  f"mismatching record(s).\n"
+                  f"       Expected: {exp!r}\n"
+                  f"       Actual:   {actual!r}")
+            continue
+
+        # Only accepted samples contribute to the unit checks and matrix.
+        for i, record in enumerate(records, start=1):
+            for raw in (record[2], record[3]):
+                _, unit = scalar(raw)
+                if unit:
+                    units[i-1].add(unit)
+            if len(units[i-1]) > 1:
+                raise ValueError(f"{file.name}: characteristic #{i} {record[1]}: "
+                                 f"conflicting units {sorted(units[i-1])}; normalize at source")
+        accepted_files.append(file)
+        all_measurements.append([r[2] for r in records])
+        audit.append((file.name, "REFERENCE" if file == reference_file else "ACCEPTED",
+                      reference_file.name, len(records), 0, "", "", "", ""))
+        log(f"{file.name}: {len(records)} records validated")
+
+    with (root / "cpk_dcl_filter_audit.csv").open(
+            "w", encoding="utf-8-sig", newline="") as fout:
+        writer = csv.writer(fout)
+        writer.writerow(["file", "status", "reference_file", "record_count",
+                         "mismatch_count", "first_mismatch_record",
+                         "expected_signature", "actual_signature", "reason"])
+        writer.writerows(audit)
+
+    rejected_count = len(dcl_files) - len(accepted_files)
+    dcl_files = accepted_files
+    amount_of_dcl = len(dcl_files)
+    print(f"DCL files accepted: {amount_of_dcl}")
+    print(f"DCL files rejected: {rejected_count}")
+    print("DCL filter audit: cpk_dcl_filter_audit.csv")
+    if rejected_count:
+        print("WARNING: rejected DCL files are excluded from the report; "
+              "original files remain unchanged.")
+    if amount_of_dcl < 2:
+        print("WARNING: only one matching DCL; capability indices are undefined.")
+    elif amount_of_dcl < 30:
+        print("WARNING: fewer than 30 matching DCLs; capability estimates may be unstable.")
+
+    # One input DCL record = one output characteristic.
+    # Coordinate preprocessing is deliberately external. Unprocessed pairs
+    # remain literal text (as before), not partially parsed numeric values.
+    limits_data = []
+    merged_raw = list(zip(*all_measurements))
+    coordinate_rows = set()
+    process_rows = set()
+    categorical_rows = set()
+    unsplit = 0
+    specs = []
+    modes = {"absolute": 0, "percent": 0, "none": 0}
+    for idx, (record, values) in enumerate(zip(reference, merged_raw)):
+        _, what, _, nominal, lcl, ucl = record
+        try:
+            spec, classification = non_measurement_spec(record, idx + 1, policy)
+        except ValueError as e:
+            raise ValueError(f"Characteristic #{idx + 1} {what}: {e}") from e
+        if classification == "process":
+            process_rows.add(idx)
+        elif classification == "categorical":
+            categorical_rows.add(idx)
+        specs.append(spec)
+        calc_lcl, calc_ucl, mode = spec.lsl, spec.usl, spec.mode
+        modes[mode] += 1
+        limits_data.append((what, nominal, lcl, ucl, calc_lcl, calc_ucl))
+        if (SPLIT_COORDINATE_PATTERN.search(what)
+                and calc_lcl is None and calc_ucl is None
+                and extract_numeric(nominal) is None):
+            coordinate_rows.add(idx)
+        if RAW_COORDINATE_PATTERN.search(what) and any("_" in v for v in values):
+            unsplit += 1
+
+    merged_data = [
+        [measurement_value(raw) for raw in row]
+        for row in merged_raw
+    ]
+    assert len(limits_data) == len(merged_data) == len(reference)
+    if unsplit:
+        print(f"WARNING: {unsplit} unsplit optical characteristics preserved as text. "
+              "Run the chroma splitter before building to split them.")
+    print(f"Source records  : {len(reference)}")
+    print(f"Pre-split coordinate rows: {len(coordinate_rows)}")
+    print(f"Non-measurement process rows (blank limits): {len(process_rows)}")
+    print(f"Categorical rows (blank numeric limits): {len(categorical_rows)}")
+
+    print(f"Characteristics : {len(limits_data)}")
+    print(f"Merged rows     : {len(merged_data)}")
+    print(f"Absolute limits : {modes['absolute']}")
+    print(f"Percent limits  : {modes['percent']}")
+    print(f"No numeric spec : {modes['none']}")
+
+    # Do not infer replacement tolerances or discard the measurements.
+    # Equal numeric limits are retained, flagged, and excluded from
+    # capability calculations. Other review reasons remain fatal unless
+    # explicitly accepted through the existing policy.
+    zero_width_rows = {
+        i for i, spec in enumerate(specs)
+        if spec.lsl is not None and spec.usl is not None and spec.lsl == spec.usl
+    }
+    audit_specs = [
+        replace(spec, review=True, reason=spec.reason +
+                ("; strict mode: workbook blocked" if args.strict_limits
+                 else "; capability indices suppressed (Cp/Cpk/Cpl/Cpu)"))
+        if i in zero_width_rows else spec
+        for i, spec in enumerate(specs)
+    ]
+    write_limit_audit(root / "cpk_limit_audit.csv",
+                      ((r[1], r[3], r[4], r[5]) for r in reference), audit_specs)
+    print(f"Limit modes requiring review: {sum(s.review for s in audit_specs)} (cpk_limit_audit.csv)")
+    if args.strict_limits:
+        check_review(audit_specs, False)
+    else:
+        check_review([s for i, s in enumerate(specs) if i not in zero_width_rows],
+                     args.accept_inferred)
+    if zero_width_rows:
+        print(f"WARNING: {len(zero_width_rows)} zero-width specifications; "
+              "measurements and limits retained, capability indices left blank. "
+              "Review cpk_limit_audit.csv.")
+    if base_cpk_file == output_cpk_file.resolve():
+        raise ValueError("The Cpk template is also the output filename")
+    if not base_cpk_file.exists():
+        raise FileNotFoundError(f"Template not found:\n{base_cpk_file}")
+    wb = load_workbook(base_cpk_file)
+    ws = wb.active
+    start_row = 5
+    last_row = start_row + len(limits_data) - 1
+    last_col_no = 16 + amount_of_dcl
+    last_col = get_column_letter(last_col_no)
+
+    if last_row > ws.max_row or last_col_no > ws.max_column:
+        raise ValueError(
+            f"Template is too small for {len(limits_data)} test rows "
+            f"and {amount_of_dcl} samples."
+        )
+    # Clear old input values only, retaining template formatting,
+    # headers and column P. This also allows a previously filled
+    # workbook to serve as a test template without stale measurements.
+    for row in ws.iter_rows(min_row=start_row, min_col=13,
+                            max_row=ws.max_row, max_col=ws.max_column):
+        for cell in row:
+            if cell.column != 16 and cell.value is not None:
+                cell.value = None
+
+    for r, (limit_row, measurements) in enumerate(
+            zip(limits_data, merged_data), start=start_row):
+        what, _, _, _, calc_lcl, calc_ucl = limit_row
+        ws.cell(r, 13).value = what
+        ws.cell(r, 13).data_type = "s"  # Test names are literal text.
+        # Explicitly store real numbers, not formatted strings.
+        for c, value in ((14, calc_lcl), (15, calc_ucl)):
+            cell = ws.cell(r, c)
+            cell.value = value
+            fmt = ("0.000000E+00" if value is not None and 0 < abs(value) < 0.0001
+                   else "0.000000")
+            cell.number_format = fmt
+            ws.cell(r, c - 3).number_format = fmt
+        for c, value in enumerate(measurements, start=17):
+            cell = ws.cell(r, c)
+            cell.value = value
+            if isinstance(value, str):
+                cell.data_type = "s"
+        if r - start_row in coordinate_rows | process_rows | categorical_rows:
+            write_coordinate_formulas(ws, r)
+        else:
+            write_formulas(ws, r, last_col,
+                           suppress_capability=(r - start_row in zero_width_rows))
+
+    # Guard unused analysis rows without changing the sheet layout.
+    # Do not calculate capability for rows with no test name.
+    for r in range(last_row + 1, ws.max_row + 1):
+        # A previously filled template can contain literal stale analysis values.
+        # Clear these as well as input values; preserve the template's styles.
+        for c in range(1, 13):
+            ws.cell(r, c).value = None
+
+    # Keep existing semicolon-separated intermediate file structure.
+    # Raw tolerances stay in columns 3/4; missing calculated specs
+    # are blank. Preserve full numeric precision, not six-place rounding.
+    with limits_file.open("w", encoding="utf-8", newline="") as fout:
+        writer = csv.writer(fout, delimiter=";", lineterminator="\n")
+        writer.writerow(["what", "nominal", "lcl", "ucl", "calc_lcl", "calc_ucl"])
+        writer.writerows(limits_data)
+    with merged_file.open("w", encoding="utf-8", newline="") as fout:
+        writer = csv.writer(fout, delimiter=";", lineterminator="\n")
+        writer.writerows(merged_raw)
+
+    if wb.calculation is not None:
+        wb.calculation.fullCalcOnLoad = True
+        wb.calculation.forceFullCalc = True
+    # Do not destroy an existing report if saving the new workbook fails.
+    fd, temp_name = tempfile.mkstemp(prefix=".cpk_", suffix=".xlsx", dir=root)
+    os.close(fd)
+    try:
+        wb.save(temp_name)
+        os.replace(temp_name, output_cpk_file)
+    finally:
+        wb.close()
+        Path(temp_name).unlink(missing_ok=True)
+    print(f"Created: {limits_file.name}")
+    print(f"Created: {merged_file.name}")
+    print(f"Created: {output_cpk_file.name}")
+    with (root / "cpk_sources.csv").open("w", encoding="utf-8", newline="") as fout:
+        writer = csv.writer(fout)
+        writer.writerow(["excel_column", "file"])
+        writer.writerows((get_column_letter(i), path.name) for i, path in enumerate(dcl_files, 17))
+    print(f"Measurement cells written: {len(limits_data) * amount_of_dcl}")
+    print("Done.")
+
+
+# ==========================================================
+# ENTRY POINT
+# ==========================================================
+def cli():
     exit_code = 0
     try:
         main()
+    except SystemExit as exc:
+        # argparse --help or an invalid argument.
+        exit_code = exc.code
     except Exception as exc:
-        print("\n" + "="*70 + "\nFATAL ERROR\n" + "="*70, flush=True)
-        print(f"Type    : {type(exc).__name__}", flush=True)
-        print(f"Message : {exc}", flush=True)
+        print()
+        print("=" * 70)
+        print("FATAL ERROR")
+        print("=" * 70)
+        print(f"Type    : {type(exc).__name__}")
+        print(f"Message : {exc}")
         traceback.print_exc()
         exit_code = 1
     finally:
-        if "--no-pause" not in sys.argv and (getattr(sys, "frozen", False)
-                or (sys.stdin is not None and sys.stdin.isatty())):
+        if "--no-pause" not in sys.argv and (
+                getattr(sys, "frozen", False) or
+                (sys.stdin is not None and sys.stdin.isatty())):
             try:
                 input("\nPress ENTER to exit...")
-            except (EOFError, OSError, KeyboardInterrupt):
+            except (EOFError, KeyboardInterrupt, OSError):
                 pass
-    sys.exit(exit_code)
+    return exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(cli())
