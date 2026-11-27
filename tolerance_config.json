@@ -1,0 +1,7 @@
+{
+  "default_numeric_mode": "relative",
+  "absolute_patterns": ["D\\d+_TI_INTE", "D\\d+_TAIL_INTE", "D\\d+_TAIL_WAVE"],
+  "relative_patterns": [],
+  "name_overrides": {},
+  "index_overrides": {}
+}
