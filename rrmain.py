@@ -331,6 +331,13 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                 else:
                     for r, v in enumerate(values[i], FIRST_ROW):
                         set_cell(ws, r, c, v)
+                        
+            # Number recap rows to match the generated workbook filename.
+            recap = wb["RECAPITULAT"]
+            for offset in range(GROUP_SIZE):
+                recap.cell(8 + offset, 13).value = (
+                    start + offset + 1 if start + offset < end else None)
+                
             if wb.calculation is not None:
                 wb.calculation.fullCalcOnLoad = True
                 wb.calculation.forceFullCalc = True
