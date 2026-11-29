@@ -233,10 +233,10 @@ def main(argv=None):
     global DEBUG
     if DEPENDENCY_ERROR is not None:
         raise RuntimeError("Cpk dependencies could not be imported") from DEPENDENCY_ERROR
-    parser = argparse.ArgumentParser(description="DCL to Cpk builder; reads every .dcl directly in the root directory")
+    parser = argparse.ArgumentParser(description="DCL to Cpk builder; processes the root and all subfolders independently")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--template", type=Path, default=BASE_CPK_FILE)
-    parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches input root, then script/EXE directory")
+    parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches each folder, then scan root, then script/EXE directory")
     review_options = parser.add_mutually_exclusive_group()
     review_options.add_argument("--accept-inferred", action="store_true",
                                 help="Legacy compatibility; zero-width rows are retained without capability indices")
@@ -249,6 +249,40 @@ def main(argv=None):
     root = args.root.resolve()
     if not root.is_dir():
         raise FileNotFoundError(root)
+    # Each directory is an independent Cpk data set (root first, then descendants).
+    scan_root = root
+    found = 0
+    completed = 0
+    failures = []
+
+    def scan_error(exc):
+        failures.append(str(exc))
+        print(f"[ERROR] Cannot scan folder: {exc}")
+
+    for directory, subfolders, filenames in os.walk(scan_root, onerror=scan_error):
+        subfolders.sort(key=lambda name: (name.casefold(), name))
+        folder = Path(directory)
+        if not any(Path(name).suffix.lower() == ".dcl" and
+                   (folder / name).is_file() for name in filenames):
+            continue
+        found += 1
+        print(f"\nProcessing folder: {folder}")
+        try:
+            generate_folder(args, folder, scan_root)
+            completed += 1
+        except Exception as exc:
+            failures.append(f"{folder}: {exc}")
+            print(f"[ERROR] {folder}: {exc}")
+            traceback.print_exc()
+
+    if not found and not failures:
+        raise ValueError(f"No DCL files found in {scan_root} or its subfolders")
+    print(f"Folder summary: {completed}/{found} generated successfully.")
+    if failures:
+        raise RuntimeError(f"{len(failures)} folder/scan error(s); see messages above.")
+
+
+def generate_folder(args, root, scan_root):
     input_folder = root
     merged_file = root / "merged.txt"
     limits_file = root / "limits.txt"
@@ -259,8 +293,11 @@ def main(argv=None):
     print("=" * 70)
     config_path = args.tolerance_config
     if config_path is None and not (root / "tolerance_config.json").exists():
+        scan_config = scan_root / "tolerance_config.json"
         adjacent = ROOT / "tolerance_config.json"
-        if adjacent.is_file():
+        if scan_config.is_file():
+            config_path = scan_config
+        elif adjacent.is_file():
             config_path = adjacent
     policy = resolve_policy(root, config_path)
     log(f"FROZEN           = {getattr(sys, 'frozen', False)}")
@@ -282,7 +319,7 @@ def main(argv=None):
                         if f.is_file() and f.suffix.lower() == ".dcl"),
                        key=lambda f: (f.name.casefold(), f.name))
     amount_of_dcl = len(dcl_files)
-    print(f"DCL files found directly in root: {amount_of_dcl}")
+    print(f"DCL files found directly in folder: {amount_of_dcl}")
     if not dcl_files:
         raise ValueError(f"No DCL files found directly in {input_folder}")
 
