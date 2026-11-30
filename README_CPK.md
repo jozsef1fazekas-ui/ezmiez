@@ -1,187 +1,122 @@
-# Cpk Builder — README
+# Cpk Builder: 101
 
-**Project:** `cpk_builder_checked` · Windows executable: `cpk_gecc.exe`
+Röviden a lényeg: a DCL-ekből Excelbe rakjuk a méréseket, a határokat és a képességmutatókat. Az a kérdés, hogy a folyamat mennyire fér el a tűrések között, nem az, hogy tudunk-e szép számot csinálni az Excelben.
 
-Converts one folder of DCL measurements into `gen_cpk.xlsx`, using the first
-alphabetically sorted DCL as the authoritative specification reference.
-The builder is **not recursive**.
+A **Frissítve** és **Pontosítva** jelölés a korábbi leíráshoz képest átírt működést mutatja.
 
-## 1. Quick start
+## 1. Gyors indítás
+
+> [!NOTE]
+> **Frissítve: a Cpk builder a gyökérmappát és az almappáit is bejárja.** Nem kell minden termékmappában külön elindítani, és nem kell hozzá `--recursive` kapcsoló. Minden olyan mappa külön riportot kap, amelyben közvetlenül vannak `.dcl` fájlok. Külön mappák mérései nem keverednek.
 
 ```text
-4032 - FCT\
-    cpk_gecc.exe
-    tolerance_config.json
-    sample01.dcl
-    sample02.dcl
-    ...
+CPK/
+├── cpk_gecc.exe
+├── tolerance_config.json
+├── FCT_A/
+│   ├── sample01.dcl
+│   └── sample02.dcl
+└── FCT_B/
+    └── sample01.dcl
 ```
-
-Double-click `cpk_gecc.exe` or run from PowerShell in its directory:
 
 ```powershell
-.\cpk_gecc.exe
+.\cpk_gecc.exe --root "C:\CPK" --template "C:\Templates\base_cpk.xlsx"
 ```
 
-Debug lines are enabled by default. The console asks for ENTER to exit after
-success or failure (unless `--no-pause` is supplied). The default input/output
-root is the executable's directory, not the current shell directory.
+Ha nincs `--root`, az EXE vagy a script saját mappája a kiindulópont, nem a PowerShell éppen aktuális mappája. Ha simán az EXE mellé rakod a DCL-eket, oda is készül az eredmény. A régi fejléc- és adatkinyerő EXE-k helyett a jelenlegi builder intézi az importot, a határokat és az Excelt.
 
-Run the DCL splitter and then the recursive chroma splitter beforehand if
-necessary. Run Cpk separately for each worksheet/product folder.
+### Ha még nincs kész a DCL
 
-## 2. COMMAND-LINE CONFIGURATION — quick reference
-
-These are executable arguments (flags), not native PowerShell cmdlets.
-Examples below use PowerShell; quote paths containing spaces.
-Options can be combined unless explicitly noted.
-
-| Argument | Default | Effect |
-| --- | --- | --- |
-| **`--root PATH`** | EXE/script directory | Read DCLs directly in this folder and write outputs there. |
-| **`--template PATH`** | NAS `base_cpk.xlsx` | Use a different Excel template. |
-| **`--tolerance-config PATH`** | Auto-discovery | Load a specific tolerance JSON. |
-| **`--strict-limits`** | Off | Stop when a specification requires review, including unresolved zero-width limits. |
-| **`--accept-inferred`** | Off | Legacy compatibility option; zero-width rows still have blank capability indices. Not required for normal runs. |
-| **`--quiet`** | Off | Suppress `[DEBUG]` messages; warnings and summaries remain. |
-| **`--no-pause`** | Off | Do not wait for ENTER; useful in automation. |
-| **`--help`** / **`-h`** | — | Display available arguments. |
-
-**Do not combine `--strict-limits` with `--accept-inferred`.** They are mutually
-exclusive. There is no `--check`, `--allow-incomplete`, `--recursive` or
-minimum-sample-count option in this version.
-
-### Copy/paste commands
-
-**Select an input folder:**
+**Frissítve:** Tracey Excel-exportból először a `dcl_from_traceymain.py` készíti a nyers DCL-eket. Az első nyolc oszlop sorrendje: `SORSZAM`, `DATUM`, `FOLYAMATSZAM`, `ALLOMASNEV`, `MI`, `MENNYI`, `ALSO`, `FELSO`. A munkalapok külön almappába kerülnek. Az alap 50 fájl/munkalap csak ellenőrzési célérték, nem vág le és nem gyárt hozzá mintát. Az exportáló nem számol tűrést és nem bontja az X/Y párokat.
 
 ```powershell
-.\cpk_gecc.exe --root "C:\CPK\4032 - FCT"
+python .\dcl_from_traceymain.py --input "C:\CPK\trace_src.xlsx" --output "C:\CPK\dcl__output" --check --no-pause
+python .\dcl_from_traceymain.py --input "C:\CPK\trace_src.xlsx" --output "C:\CPK\dcl__output" --no-pause
 ```
 
-**Use a local Excel template instead of the NAS:**
+Ha nem adsz meg `--input`-ot, a megadott gyökérben (alapesetben a script mellett) a legfrissebb `src`-t tartalmazó `.xlsx`-et keresi. Újraexportálás felülírhatja a megfelelő kimeneteket nyers DCL-lel. Ha a kimenetben nem odaillő DCL van, előbb tedd félre a régi mappát.
+
+**Frissítve:** ha egy LED-es mérésben az X és Y együtt van, a `dcl_checker_chromamain.py` bontja a `CIEX`, `CHROMACITY` vagy `CHROMATICITY` végű ismert rekordokat `_X` és `_Y` sorokra. Maga a Cpk builder nem bontja szét a párt. Először ellenőrizd a bontást, aztán módosítsd a munkapéldányt:
 
 ```powershell
-.\cpk_gecc.exe --template "C:\Templates\base_cpk.xlsx"
+python .\dcl_checker_chromamain.py --root "C:\CPK\dcl__output" --check --no-pause
+python .\dcl_checker_chromamain.py --root "C:\CPK\dcl__output" --apply --backup --no-pause
 ```
 
-**Select a product-specific tolerance configuration:**
+A bontó `--check` módban DCL-t nem ír, csak `dcl_audit.csv` és `dcl_chroma_summary.csv` auditot. Az alapmód helyben ír, mentés alapból nincs. A `--backup` `.dcl.bak` mentést készít a módosított fájlokról, meglévő mentést nem ír felül. Ha valódi specifikációt kellene eldobnia, hibát jelez. Ismeretlen számpárt nem bont. Az előellenőrzés hibája esetén egy DCL-t sem ír át; egy későbbi íráshibánál a már átírt fájlokat nem görgeti vissza.
 
-```powershell
-.\cpk_gecc.exe --tolerance-config "C:\Configs\product_a.json"
-```
+## 2. Kapcsolók és build
 
-**Strict specification validation (still generates a workbook if valid):**
+| Kapcsoló | Mit csinál? |
+| --- | --- |
+| `--root PATH` | **Frissítve:** a bejárás kezdőmappája; a kimenetek az érintett DCL-mappákba kerülnek. |
+| `--template PATH` | Másik sablon használata az alapértelmezett hálózati `base_cpk.xlsx` helyett. |
+| `--tolerance-config PATH` | Egy JSON használata minden feldolgozott mappához. |
+| `--strict-limits` | A felülvizsgálandó határoknál megállítja az adott mappa Excel-generálását. |
+| `--accept-inferred` | Régi kompatibilitási kapcsoló. A nulla szélességű tűréshez ettől még nem lesz képességmutató. |
+| `--quiet` / `--no-pause` | Debug sorok elrejtése / nincs ENTER-várakozás kilépéskor. |
+| `--help` / `-h` | Súgó. |
 
-```powershell
-.\cpk_gecc.exe --strict-limits
-```
+A `--strict-limits` és a `--accept-inferred` nem mehet együtt. Nincs `--check` és nincs állítható minimális mintaszám. Automatizálásnál nézd a kilépési kódot: `0` siker, `1` futási hiba, `2` jellemzően hibás kapcsoló.
 
-**Automated run with combined options:**
-
-```powershell
-.\cpk_gecc.exe --root "C:\CPK\4032 - FCT" --template "C:\Templates\base_cpk.xlsx" --tolerance-config "C:\Configs\product_a.json" --quiet --no-pause
-$LASTEXITCODE
-```
-
-**View help or run source directly:**
-
-```powershell
-.\cpk_gecc.exe --help --no-pause
-python .\main.py --root "C:\CPK\4032 - FCT" --no-pause
-```
-
-A successful run returns exit code 0; a caught fatal error returns 1;
-invalid CLI arguments normally return 2.
-
-## 3. Build / installation
-
-Project files: `main.py`, `tolerance_policy.py`, `tolerance_config.json`.
-From the project directory on Windows:
+A repo gyökeréből, Windowson:
 
 ```powershell
 python -m pip install openpyxl pyinstaller
-python -m PyInstaller --clean --onefile --console --name cpk_gecc main.py
+python -m PyInstaller --clean --onefile --console --name cpk_gecc cpkmain.py
 Copy-Item .\tolerance_config.json .\dist\tolerance_config.json
+python .\cpkmain.py --help --no-pause
 ```
 
-Copy `dist\cpk_gecc.exe` and its JSON to the intended input folder, or keep
-them centrally and use `--root`. Do not use `--windowed`; it removes the
-debug console and ENTER prompt. Python policy changes require recompilation.
+A Tracey-exportolóhoz `pandas` és `openpyxl` kell; a chroma bontó csak a standard könyvtárat használja. A Cpk sablon aktív munkalapja legyen elég nagy a tesztsorokhoz és az elfogadott mérési oszlopokhoz. A `gen_cpk.xlsx` kimenet ne legyen a sablon.
 
-Default template:
+## 3. Melyik DCL kerül be?
 
-```text
-\\nas1\minbizt4\!Felhasználók\Fazekas\base_cpk.xlsx
-```
+**Pontosítva:** mappánként a fájlnév szerint első DCL a referencia (kis- és nagybetűt figyelmen kívül hagyó rendezéssel). A többinél a rekordszámnak, a jellemzők nevének és sorrendjének, a névleges értékeknek és a nyers határoknak egyezniük kell. Még a nyers határ eltérő írásmódja is számít. Eltérésnél az egész fájl kimarad, nem csak az adott sor. Hibás DCL-formátum vagy ütköző mértékegység viszont megállítja a mappa feldolgozását. A builder nem törli és nem módosítja a DCL-eket.
 
-The template must have enough rows and columns for the accepted data.
-Do not use `gen_cpk.xlsx` itself as the template.
+A fájlok rendezése nem ugyanaz, mint a mérések sorrendje egy DCL-en belül: **a rekordokat ne rendezd át**. Ugyanaz a LED-mérésnév két külön munkapontnál is előfordulhat. A pozíció különbözteti meg a kettőt.
 
-## 4. Sample validation and analysis
-
-- Files are sorted case-insensitively by filename; the first is authoritative.
-- Each subsequent DCL must match record count, characteristic names/order,
-  nominal values and raw tolerance strings. Even differently formatted raw
-  limits can count as a mismatch.
-- Incompatible samples are excluded as whole files; neither tolerances nor
-  measurements are averaged across incompatible samples. DCL files are never deleted.
-- Malformed DCLs and conflicting units are fatal rather than silently ignored.
-- Fewer than 30 matching samples triggers an advisory warning, not a blocking rule.
-  One sample cannot provide a sample standard deviation or a capability index.
-
-| Characteristic | Sample values | Numeric limits | Analysis |
-| --- | --- | --- | --- |
-| Genuine numerical measurement | Retained | Calculated | Available when defined |
-| Recognized process step with zero nominal and zero-width placeholder | Retained | Blank | Blank |
-| `VTAEPN[]` with `nom_nom` and equal nonnumeric expected identifiers | Retained | Blank | Blank |
-| Unqualified split chroma X/Y | Retained as numeric | Blank | Blank |
-| Other zero-width specification | Retained | Retained for review | Descriptive statistics only; capability blank |
-| Unsplit chroma pair | Retained as text | As defined | Warning; split first |
-
-The code has 47 explicit process-step names (including PROGRAMMING, LIN_DIAG
-and capture commands). Nonzero-width numerical limits on these names are not
-automatically suppressed. Constant readings alone are not a reason to remove limits.
-Some process-step classifications were inferred and need engineering confirmation.
-
-The existing formula convention is preserved: `STDEV` uses overall sample
-standard deviation (closer to Pp/Ppk without a within-subgroup estimator),
-and negative Cpk is clamped to zero. Do not treat these as changed statistical
-methods. Excel formulas ignore text/missing values in numerical statistics.
-
-## 5. Output files
-
-| Output | Purpose |
+| Mit talált? | Mit hagy a munkafüzetben? |
 | --- | --- |
-| `gen_cpk.xlsx` | Report, with analysis A–L and inputs M–O / Q onward (first data row 5). |
-| `cpk_dcl_filter_audit.csv` | Reference, accepted/rejected files and first mismatch details. |
-| `cpk_limit_audit.csv` | Raw and calculated tolerances, mode and review reason. |
-| `cpk_sources.csv` | Accepted sample filename → Excel column mapping. |
-| `merged.txt` | Original observations of accepted DCLs, transposed by characteristic. |
-| `limits.txt` | Reference characteristic metadata and calculated limits. |
+| Normál számos mérés | Mért értékek, számítható határok és statisztika. |
+| Ismert folyamatlépés, nulla névleges és `0 / 0` helykitöltő | Név és bemeneti érték megmarad, elemzés és számos határ üres. A valódi, nem nulla szélességű határt a név miatt nem dobja el. |
+| `VTAEPN[]`, `nom_nom`, azonos, nem számos elvárt azonosító | Név és bemeneti érték megmarad, számos elemzés nincs. |
+| Bontott chroma tengely, számos névleges érték és határ nélkül | Számos érték a bemenetben; az elemzésben csak a neve látszik. |
+| Bontatlan X/Y pár | Szövegként marad; bontsd előre, ha külön tengelyenként kell. |
+| Egyéb azonos LSL és USL | Alapból megmaradnak a határok és a leíró statisztikák, de Cp/Cpk/Cpl/Cpu nincs. Szigorú módban az adott riport nem készül el. |
 
-Review the reference filename and acceptance counts first; then inspect the limit audit.
-Existing workbooks are replaced only after successful saving. A failed run can leave
-an old report or a mixture of old/new audit files. Verify exit code and timestamps.
+## 4. A matek röviden
 
-## 7. Shared tolerance configuration — `tolerance_config.json`
+Az LSL az alsó, az USL a felső tűréshatár. Egy 5,2 Ω-os, ±1%-os ellenállás példáján ez 5,148 Ω és 5,252 Ω. A tesztprogram határait ettől még mindig ellenőrizd: ha rossz a kiindulás, a szép Excel csak egy Hundertwasser-ház.
 
-Both projects use identical `tolerance_policy.py` and `tolerance_config.json` files.
-The Python module is bundled when compiling. Keep the JSON external and editable;
-JSON-only changes do not require recompilation.
+**Pontosítva:** a munkafüzet `STDEV` képlete a teljes mintából számol tapasztalati szórást, nem alcsoporton belüli szórást. Emiatt az eredmény ilyen szempontból közelebb áll a Pp/Ppk megközelítéshez. Cp = `(USL − LSL) / (6s)`; Cpl és Cpu az átlagtól a megfelelő határig mért távolságot osztja `3s`-sel. A munkafüzet Cpk-ja a rendelkezésre álló oldalak kisebb értéke, a negatív eredményt nullára vágja. Pozitív szórás nélkül nincs mutató. A szöveges érték nem lesz nulla.
 
-**Configuration file precedence (highest first):**
+Egy elfogadott DCL-ből nem lehet mintaszórást számolni. Kettőtől 29-ig figyelmeztet, nem tilt. **Ez a szoftver figyelmeztetése, nem mintavételi előírás.** Éles vizsgálathoz valós mérést és a vizsgálathoz előírt mintaszámot használd. A kimenet egy kalkuláció, nem igazolás arra, hogy a folyamat stabil.
 
-1. `--tolerance-config "PATH\file.json"`
-2. `tolerance_config.json` in the input root (`--root`)
-3. `tolerance_config.json` beside the script or executable
-4. Built-in defaults (percentage mode with the same three absolute patterns)
+## 5. Mit nézz meg a végén?
 
-Only one configuration is loaded; files are not merged. An explicitly selected missing
-or invalid file causes an error. Read the console's `Tolerance configuration:` line
-to verify which policy is active.
+| Fájl | Mire nézz rá? |
+| --- | --- |
+| `gen_cpk.xlsx` | Elemzés A–L, név és határok M–O, minták Q-tól; az első adatsor az 5. |
+| `cpk_dcl_filter_audit.csv` | Melyik volt a referencia, mit fogadott el, és mi az első eltérés a kizárt fájlnál. |
+| `cpk_limit_audit.csv` | Nyers és számolt határok, mód és felülvizsgálati ok. |
+| `cpk_sources.csv` | Melyik elfogadott DCL melyik Excel-oszlopba került. |
+| `merged.txt` | Az elfogadott minták nyers mérési értékei, jellemzőnként. |
+| `limits.txt` | A referencia nyers adatai és a számolt határok. |
 
-### Shipped JSON (unchanged)
+**Frissítve:** egy mappahiba után a builder megpróbálja a többi mappát is feldolgozni, de a futás összességében hibakóddal zárul. Egy régi `gen_cpk.xlsx` ott maradhat; a CSV/TXT fájlok ideje nem feltétlenül egyezik az Excelével. Nézd meg a konzol összesítését, a dátumokat és a két auditot. Ha nem tudja lecserélni az Excelt, zárd be a fájlt és ellenőrizd az írási jogot. Ha a sablont nem találja, add meg `--template`-tel.
+
+**Frissítve: JSON-keresési sorrend mappánként:** `--tolerance-config` → az adott DCL-mappa → a bejárás gyökere (`--root`) → EXE/script mappája → beépített alap. A JSON-okat nem fésüli össze. A konzol `Tolerance configuration:` sora mutatja, honnan olvasott; hibás vagy kifejezetten megadott, de hiányzó JSON-nál ne számíts csendes visszaesésre.
+
+## Közös tűrésbeállítás: `tolerance_config.json`
+
+> [!IMPORTANT]
+> **Pontosítva: a `-1` nem mindenhol ugyanaz.** Százalékos módban bármelyik oldalon azt jelenti, hogy nincs határ. Abszolút módban viszont tényleges határérték. Ne cseréld ki csak azért, hogy ne legyen üres a cella.
+
+A tesztlogban a `30` lehet 30% vagy maga a határ. A látott értékekből ezt nem lehet kitalálni. A tesztprogram/specifikáció alapján döntsd el, aztán nézd meg az auditban, mit vett belőle a generátor. A `tolerance_policy.py` bekerül az EXE-be, a JSON maradjon mellette külön: a JSON szerkesztéséhez nem kell új EXE.
+
+### Alap JSON
 
 ```json
 {
@@ -193,80 +128,26 @@ to verify which policy is active.
 }
 ```
 
-### Editable keys
-
-| JSON key | Accepted values / purpose |
+| Kulcs | Mire való? |
 | --- | --- |
-| **`default_numeric_mode`** | `"relative"` (alias `"percent"`), `"absolute"` or `"require_explicit"`. Applies to numeric nominals not otherwise classified. |
-| **`absolute_patterns`** | List of regex patterns for characteristics whose raw limits are actual LSL/USL values. |
-| **`relative_patterns`** | List of regex patterns for percentage tolerances. |
-| **`name_overrides`** | Object mapping exact characteristic names to `"absolute"` or `"relative"`/`"percent"`. Case-insensitive. Applies to every occurrence of that name. |
-| **`index_overrides`** | Object mapping quoted, positive, 1-based DCL record positions to `"absolute"` or `"relative"`/`"percent"`. The header is not a record. |
+| `default_numeric_mode` | Alapmód számos névleges értékhez: `relative` (másik neve `percent`), `absolute` vagy `require_explicit`. Az utolsó módban a besorolatlan eset hibát ad. |
+| `absolute_patterns` / `relative_patterns` | Reguláris kifejezések, a teljes névre illesztve, kis- és nagybetűtől függetlenül. Ha mindkét lista illeszkedik, felülírás hiányában hiba. |
+| `name_overrides` | Pontos jellemzőnévhez rendelt mód. Kis- és nagybetű nem számít. Azonos név esetén minden előfordulásra érvényes. |
+| `index_overrides` | A DCL-rekord sorszámához rendelt mód. Az első mérési rekord `"1"`; a fejléc nem számít bele. |
 
-**Precedence inside the policy:** index override → name override → regex pattern →
-`nom_nom` convention (absolute) → numeric default. An explicit `%` marker selects
-percentage mode, but conflicts with any already selected absolute mode (including
-the `nom_nom` convention). Matching both pattern lists is an error unless an
-index/name override already resolves the mode. Patterns are case-insensitive
-full matches, not substring searches.
+A sorrend: **sorszám → név → minta → `nom_nom` esetén abszolút → számos névleges értéknél alapmód**. Az explicit `%` jel százalékos módot választ; ha a fenti szabály addigra már abszolút módot választott, a kettő együtt hiba. Ha X/Y bontás, tesztprogramcsere vagy sorrendváltozás volt, nézd át újra a sorszám szerinti felülírásokat. JSON-ban dupla idézőjelek kellenek; komment és záró vessző nem mehet bele.
 
-### Example: an alternative, explicitly selected JSON
-
-This is illustrative, **not a recommended change to your engineering tolerances**.
-Only use overrides confirmed by the test specification.
-
-```json
-{
-  "default_numeric_mode": "relative",
-  "absolute_patterns": ["D\\d+_TI_INTE", "D\\d+_TAIL_INTE", "D\\d+_TAIL_WAVE"],
-  "relative_patterns": [],
-  "name_overrides": {"EXAMPLE_VOLTAGE": "absolute"},
-  "index_overrides": {"80": "relative"}
-}
-```
-
-JSON requires double quotes, doubled backslashes in regex strings, no comments
-and no trailing commas. Index overrides refer to the current DCL layout, so
-recheck them after chroma splitting, a test-program revision or a change in
-record order. Do not copy index overrides blindly between products.
-
-### Interpretation of limits
-
-| Nominal / raw lower / raw upper | Mode | Calculated LSL / USL |
+| Névleges / nyers alsó / nyers felső | Mód | Kapott LSL / USL |
 | --- | --- | --- |
-| `100 / 5 / 10` | Relative | `95 / 110` |
-| `100 / 95 / 110` | Absolute | `95 / 110` |
-| `nom_nom / 7.225e-07 / 9.775e-07` | Absolute by convention | `7.225e-07 / 9.775e-07` |
-| `100 / -1 / 10` | Relative | blank / `110` |
-| `0 / 10 / 10` | Relative | `0 / 0` (zero-width; review or known process step) |
+| `100 / 5 / 10` | Százalékos | `95 / 110` |
+| `100 / 95 / 110` | Abszolút | `95 / 110` |
+| `nom_nom / 7.225e-07 / 9.775e-07` | Abszolút az alapkonvenció szerint | `7.225e-07 / 9.775e-07` |
+| `100 / -1 / 10` | Százalékos | üres / `110` |
+| `0 / 10 / 10` | Százalékos | `0 / 0`; nézd meg a besorolást |
 
-Relative formula: `LSL = nominal - abs(nominal) × lower/100`;
-`USL = nominal + abs(nominal) × upper/100`.
+Százaléknál: `LSL = nominal - abs(nominal) × alsó / 100`, `USL = nominal + abs(nominal) × felső / 100`. Az üres, `-`, `nan`, `n/a`, `none`, `null` értékek hiányt jelentenek. Fordított vagy hibás határt a program nem javít helyetted. A JSON a határérték értelmezését állítja, nem a mintaválasztást, a munkafüzetet vagy a képleteket.
 
-Missing tokens are blank, `-`, `nan`, `n/a`, `none`, and `null` (case-insensitive).
-The numeric `-1` is a no-limit sentinel **only in percentage mode**; in absolute
-mode it is a real numeric limit. Missing or nonnumeric observations do not become
-zero. Unknown invalid limit syntax, reversed limits and conflicting units are
-not silently corrected.
+## 7. Kapcsolódó leírás
 
-`require_explicit` is a useful diagnostic mode when engineering tolerance modes
-need to be classified: unclassified numeric tolerance cases raise an error.
-It does not disable existing patterns or the `nom_nom` convention.
-Neither JSON file configures sample selection, process-step names, Excel layouts,
-or statistical formulas; those are implemented in each builder's `main.py`.
-
-## 8. Troubleshooting / verification notes
-
-| Symptom | Action |
-| --- | --- |
-| No DCL files found | Verify `--root` and that the DCLs are directly in that folder. |
-| Many files rejected | Open `cpk_dcl_filter_audit.csv`; first file, not majority bin, determines the population. |
-| Template not found | Verify NAS access or pass `--template`. |
-| Zero-width warning | Review `cpk_limit_audit.csv`; do not invent nonzero limits. |
-| Workbook cannot be replaced | Close the output in Excel and check write permissions. |
-| Unexpected tolerance mode | Check the selected JSON path and override precedence. |
-
-The checked project includes a prior regression report for 14 real-data Python runs.
-The actual Windows EXE and Excel formula recalculation were not verified.
-This README was checked against the current source, JSON and executable-argument
-help output (Python invocation); no program source or configuration was changed.
+- [Gage R&R Builder: 101](README_RANDR.md)
+- Alap: `101 cpk.pdf`, `FIGYELEM.pdf`, `Ez is fontos.pdf`. A futtatási rész a repo scriptek működését követi. Az EXE és az Excel újraszámolása ettől még külön ellenőrzés.
