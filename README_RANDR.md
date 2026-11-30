@@ -1,245 +1,135 @@
-# Gage R&R Builder — README
+# Gage R&R Builder: 101
 
-**Project:** `randr_builder_checked` · Windows executable: `randr_builder.exe`
+Röviden a lényeg: a mérőrendszered tényleg meg tudja különböztetni a darabokat, vagy ugyanazt a darabot megmérve is összevissza beszél? A builder a méréseket teszi be a meglévő Excel-sablonba. Ettől még a vizsgálatot neked kell rendesen összerakni.
 
-Imports a fixed 10-folder × 10-DCL measurement study into Excel workbooks,
-with up to 50 characteristics per workbook. The builder retains the existing
-template's statistical formulas rather than implementing a new R&R method.
+A **Frissítve** és **Pontosítva** jelölés a korábbi leíráshoz képest átírt működést mutatja.
 
-## 1. Quick start
+## 1. Gyors indítás
+
+**Pontosítva:** a PDF-ben szereplő 10 darab × 3 operátor × 3 ismétlés egy mérési terv példája, nem ennek az importnak a kiosztása. A jelenlegi builder **10 számozott mappát és mappánként 10 DCL-t** vár. Ellenőrizd, hogy a mappák és a fájlsorrend megfelelnek a tényleges darab/operátor/ismétlés kiosztásnak. Az importáló ezt nem találja ki helyetted.
 
 ```text
-RR_study\
-    randr_builder.exe
-    tolerance_config.json
-    01\
-        repeat01.dcl ... repeat10.dcl
-    02\
-        repeat01.dcl ... repeat10.dcl
-    ...
-    10\
-        repeat01.dcl ... repeat10.dcl
+RR_study/
+├── randr_builder.exe
+├── tolerance_config.json
+├── 01/   (10 DCL)
+├── 02/   (10 DCL)
+│   ...
+└── 10/   (10 DCL)
 ```
-
-Use folders `1`–`10` or `01`–`10`, not both aliases for the same folder.
-Each must contain exactly 10 DCLs for a normal run. Double-click the EXE or
-run in PowerShell:
 
 ```powershell
-.\randr_builder.exe --check
-.\randr_builder.exe
+.\randr_builder.exe --root "C:\RR\RR_study" --check
+.\randr_builder.exe --root "C:\RR\RR_study" --template "C:\Templates\base_rr.xlsx"
 ```
 
-The first command validates and writes audits only; inspect those before
-running generation. Debug lines are enabled by default and the executable
-asks for ENTER on exit unless `--no-pause` is supplied.
+Alapesetben az EXE/script saját könyvtára a gyökér. `1` vagy `01` lehet, de ugyanarra a számra ne legyen mindkettő. Az R&R csak a számozott mappákban közvetlenül lévő DCL-eket olvassa; nincs olyan rekurzív keresés, mint a Cpk-nál.
 
-The input/output root defaults to the script/EXE directory. Only DCLs
-directly in the numbered folders are read; this is not a recursive search.
-Run the chroma splitter first if the files contain combined X_Y pairs.
+### Ha ömlesztve kapod a DCL-eket
 
-## 2. COMMAND-LINE CONFIGURATION — quick reference
+> [!NOTE]
+> **Frissítve: a `dcl_grouper.py` már tudja a két sorrendet.** A rendező Windowson fut, az EXE/script mellé tedd a DCL-eket. A fájlokat a létrehozási idejük szerint sorolja, nem fájlnév szerint. Azonos létrehozási időnél megáll; ilyenkor egyeztesd az eredeti mérési sorrendet, ne tippelj.
 
-These are executable arguments (flags), not native PowerShell cmdlets.
-Examples use PowerShell. Quote paths containing spaces.
+| Mód | Ilyen sorrendben jöttek a mérések |
+| --- | --- |
+| `1` Termékenként | T1 elsőtől a tizedik mérésig, utána T2 elsőtől a tizedikig, és így tovább. |
+| `2` Mérési körönként | Az első körben T1, T2, … Tn; utána a második körben újra T1, T2, … Tn. |
 
-| Argument | Default | Effect |
-| --- | --- | --- |
-| **`--root PATH`** | EXE/script directory | Select the parent of numbered folders; outputs also go here. |
-| **`--template PATH`** | NAS `base_rr.xlsx` | Use a different R&R template. |
-| **`--tolerance-config PATH`** | Auto-discovery | Load a specific tolerance JSON. |
-| **`--check`** | Off | Validate inputs and write three CSV audits; no XLSX or intermediate TXT files generated. Does not verify the actual template. |
-| **`--allow-incomplete`** | Off | Allow fewer than 10 files per folder, leaving trailing slots blank. Import preview only. |
-| **`--accept-inferred`** | Off | Allow reviewed, unresolved zero-width limits to remain in the output. Does not make their tolerance-based statistics valid. |
-| **`--quiet`** | Off | Suppress `[DEBUG]` messages; summaries and warnings remain. |
-| **`--no-pause`** | Off | Skip ENTER prompt, especially in automation. |
-| **`--help`** / **`-h`** | — | Display usage. |
+A rendező 1–10 terméket kezel, termékenként pontosan 10 fájllal. A kiválasztott mód szerint **mozgat**, nem másol; ezért munkapéldányon futtasd. Csak üres vagy még nem létező célmappába ír. Írási hiba vagy megszakítás esetén megpróbálja visszatenni a már átmozgatott fájlokat. A teljes R&R importhoz a rendező után is kell mind a 10×10 mérés.
 
-**R&R is strict by default.** There is no `--strict-limits` option and no
-option to automatically discard mismatching DCLs or change the 10×10 layout.
-`--allow-incomplete` does not bypass signature, unit or tolerance validation,
-and does not permit more than 10 files per folder.
+**Pontosítva:** a rendező létrehozási idő alapján osztja szét a fájlokat, az R&R builder viszont a mappákon belül **fájlnév szerint** tölti az ismétlési helyeket. Nézd meg az `rr_sources.csv`-t, hogy tényleg az került-e az adott helyre, amire számítottál. A DCL-en belül a tesztrekordokat ne rendezd át: azonos név mögött lehet másik mérés vagy munkapont.
 
-### Copy/paste commands
+### Ha a LED-es DCL-ben egy sorban van X és Y
 
-**Validate a study without producing workbooks:**
+**Frissítve:** ezt a `dcl_checker_chromamain.py` bontja, nem az R&R builder. A bontó a megadott mappán belül rekurzívan keres; az ismert `CIEX`, `CHROMACITY`, `CHROMATICITY` végű párból külön `_X` és `_Y` rekordot csinál, ha ezzel nem dob el valódi specifikációt. Kezdd ellenőrzéssel:
 
 ```powershell
-.\randr_builder.exe --check
+python .\dcl_checker_chromamain.py --root "C:\RR\RR_study" --check --no-pause
+python .\dcl_checker_chromamain.py --root "C:\RR\RR_study" --apply --backup --no-pause
 ```
 
-**Select a study directory:**
+Nézd meg a `dcl_audit.csv` és a `dcl_chroma_summary.csv` fájlt. Alapból a bontó helyben ír, mentés nélkül. Ismeretlen párokat nem bont; fizikai tartományon kívüli koordinátára figyelmeztet, de nem igazítja meg az értéket. Ellenőrzési hiba esetén egy DCL-t sem módosít. Az XLSX → DCL előkészítéshez lásd a [Cpk leírást](README_CPK.md#ha-még-nincs-kész-a-dcl); a munkalaponkénti export még nem R&R mérési terv.
 
-```powershell
-.\randr_builder.exe --root "C:\RR\Study 01"
-```
+## 2. Kapcsolók és build
 
-**Use a local template:**
+| Kapcsoló | Mit csinál? |
+| --- | --- |
+| `--root PATH` | A számozott mappák szülőmappája; a fő kimenetek is ide kerülnek. |
+| `--template PATH` | Másik sablon az alapértelmezett hálózati `base_rr.xlsx` helyett. |
+| `--tolerance-config PATH` | Explicit közös tűrés-JSON. |
+| `--check` | Ellenőrzi a bemenetet, és sikeres beolvasás után auditokat ír. Nincs XLSX, nincs köztes TXT és nincs sablonellenőrzés. |
+| `--allow-incomplete` | Hiányos import előnézete; a mappán belüli üres helyek a végén maradnak. Tíznél több fájlt nem enged. |
+| `--accept-inferred` | Csak átnézett, szándékosan azonos alsó és felső határ megtartásához. Nem teszi értelmezhetővé a tűrésalapú mutatókat. |
+| `--quiet` / `--no-pause` | Debug sorok elrejtése / nincs ENTER-várakozás kilépéskor. |
+| `--help` / `-h` | Súgó. |
 
-```powershell
-.\randr_builder.exe --template "C:\Templates\base_rr.xlsx"
-```
-
-**Choose the tolerance configuration:**
-
-```powershell
-.\randr_builder.exe --tolerance-config "C:\Configs\product_a.json"
-```
-
-**Preview incomplete input (not a completed statistical study):**
-
-```powershell
-.\randr_builder.exe --check --allow-incomplete
-.\randr_builder.exe --allow-incomplete
-```
-
-**Only after reviewing intentional zero-width limits:**
-
-```powershell
-.\randr_builder.exe --accept-inferred
-```
-
-**Automated validation with explicit configuration:**
-
-```powershell
-.\randr_builder.exe --root "C:\RR\Study 01" --tolerance-config "C:\Configs\product_a.json" --check --quiet --no-pause
-$LASTEXITCODE
-```
-
-**Automated workbook generation:**
-
-```powershell
-.\randr_builder.exe --root "C:\RR\Study 01" --template "C:\Templates\base_rr.xlsx" --tolerance-config "C:\Configs\product_a.json" --quiet --no-pause
-$LASTEXITCODE
-```
-
-**Help / Python execution:**
-
-```powershell
-.\randr_builder.exe --help --no-pause
-python .\main.py --check --no-pause
-```
-
-Success returns exit code 0; caught fatal errors return 1; invalid CLI
-arguments normally return 2.
-
-## 3. Build / installation
-
-Project files: `main.py`, `tolerance_policy.py`, `tolerance_config.json`.
-From the project directory on Windows:
+Nincs `--strict-limits`: a felülvizsgálandó határokat alapból nem engedi át. A `--allow-incomplete` nem kapcsolja ki a sorrend-, egyezés-, egység- vagy tűrésellenőrzést. A hiányzó középső ismétlést nem tudja felismerni és a megfelelő helyre beszúrni. Automatizálásnál: `0` siker, `1` futási hiba, `2` jellemzően hibás kapcsoló.
 
 ```powershell
 python -m pip install openpyxl pyinstaller
-python -m PyInstaller --clean --onefile --console --name randr_builder main.py
+python -m PyInstaller --clean --onefile --console --name randr_builder rrmain.py
 Copy-Item .\tolerance_config.json .\dist\tolerance_config.json
+python .\rrmain.py --check --no-pause
 ```
 
-Place the EXE and JSON beside numbered folders, or use `--root` from a
-central installation. Keep the console build. Changes to Python source
-require recompilation; external JSON edits do not.
+> [!IMPORTANT]
+> **Frissítve: a generáláshoz a `FICHIER DE MESU` és a `RECAPITULAT` lap is kell.** A `--check` nem nyitja meg a sablont. Tiszta sablont használj: ne legyen előre benne `RR NONMEASUREMENT` lap, és ne legyen azonos valamelyik kimeneti fájllal.
 
-Default template:
+## 3. Import és Excel-kiosztás
 
-```text
-\\nas1\minbizt4\!Felhasználók\Fazekas\base_rr.xlsx
-```
+A referencia a számozott mappák sorrendjében az első elérhető DCL, mappán belül fájlnév szerint. A rekordszámnak, a névnek, a sorrendnek, a névleges értéknek és a nyers határoknak egyezniük kell. Eltérés vagy egységütközés esetén az R&R megáll: a Cpk-val ellentétben nem dob ki mintát azért, hogy továbbfusson.
 
-Use a clean template with worksheet `FICHIER DE MESU`, and without a
-preexisting reserved `RR NONMEASUREMENT` worksheet.
+A `FICHIER DE MESU` lapon az 1. sor a jellemző neve, a 2–3. sor az LSL/USL, a 4. sor a sablonban lévő mértékegység, az 5–104. sor a 100 mérési hely. A bemenet az F oszloptól indul, legfeljebb 50 jellemző kerül egy munkafüzetbe (F–BC). **Frissítve:** a `RECAPITULAT` M8-tól kapja az adott blokk eredeti jellemzősorszámait; az utolsó blokk fölös helyeit a program üríti. A számítást továbbra is a sablon képletei adják.
 
-## 4. Fixed study layout and validation
-
-- Reference: first available DCL, ordered by numbered folder and then
-  case-insensitive filename sort. Every other DCL must match characteristic
-  name/order, record count, nominal and raw tolerance strings.
-- Unlike Cpk, mismatches and conflicting units stop the run; no DCL is dropped
-  or shifted to fill a missing position.
-- `--allow-incomplete` pads each numbered folder at the end. The program cannot
-  infer the identity of a missing middle repeat. Use a genuine study with
-  confirmed part/operator/repeat mapping, not arbitrary production samples.
-
-| Setting | Fixed value in source |
+| Milyen rekord? | Mi történik vele? |
 | --- | --- |
-| `FOLDER_COUNT` | 10 |
-| `FILES_PER_FOLDER` | 10 |
-| `GROUP_SIZE` | 50 characteristics per workbook |
-| `SHEET_NAME` | `FICHIER DE MESU` |
-| `FIRST_COL` | F |
-| `FIRST_ROW` | 5 |
+| Számos mérés | Megy a mérési lapra a kiszámítható határokkal. |
+| Ismert folyamatlépés nulla névlegessel és `0 / 0` helykitöltővel; vagy `VTAEPN[]` egyező szöveges határral és `nom_nom`-mal | A jellemző helye megmarad, de a számos elemzés bemenete üres. Az értékek külön `RR NONMEASUREMENT` lapon és nyersen a `merged.txt`-ben is elérhetők. |
+| Külön X/Y tengelyek tűrés nélkül | A számos érték megmarad; a határok üresen maradnak. Tűrésalapú R&R-hez ez nem elég. |
+| Más, nulla szélességű tűrés | Alapból hiba. Az `--accept-inferred` megtartja az ellenőrzött határt, nem javítja meg. |
+| Szöveges vagy hiányzó mérés | A szöveg szöveg marad, a hiány üres; az audit jelzi. |
 
-Template layout: row 1 characteristic name, rows 2/3 LSL/USL, row 4 template
-units, rows 5–104 observations; columns F–BC for up to 50 characteristics.
-Changing these constants requires coordinated template/formula changes, not just
-a JSON edit. The actual study design is not inferred by the program.
+## 4. Mit mond az R&R?
 
-## 5. Non-measurement and chroma treatment
+- **EV (ismételhetőség):** ha ugyanaz az ember ugyanazt a darabot ugyanazzal a mérőrendszerrel méri, mennyit ugrál az érték?
+- **AV (reprodukálhatóság):** ha másik ember méri ugyanazt a darabot, ugyanaz jön-e ki?
+- **PV (darabok közötti eltérés):** a darabok valódi különbsége. Az almát és az F150-et könnyű megkülönböztetni, a kérdés az, hogy az egymáshoz közeli darabokat is tudod-e.
+- **GRR / TV:** a PDF szórásalapú példájában `GRR = √(EV² + AV²)`, `TV = √(PV² + GRR²)`, `%GRR = 100 × GRR / TV`. Ne keverd a teljes szóráshoz és a tűrésmezőhöz viszonyított százalékot.
+- **NDC:** nagyjából hány különböző szintet tud a mérőrendszer elkülöníteni. A PDF példája `1,41 × PV / GRR` arányt mutat; elfogadáshoz a konkrét vizsgálat előírását és a használt sablon eredményét nézd.
 
-| Characteristic | Numerical input sheet | Original observations |
-| --- | --- | --- |
-| Genuine numerical measurement | Retained with calculated limits | Retained |
-| Recognized process step with zero nominal / zero-width placeholder | Name retained; limits and observations blank | `RR NONMEASUREMENT` and `merged.txt` |
-| `VTAEPN[]` with equal nonnumeric expected identifiers and `nom_nom` | Name retained; limits and observations blank | `RR NONMEASUREMENT` and `merged.txt` |
-| Split chroma X/Y without limits | Numeric observations retained, limits blank | Retained |
-| Unknown zero-width specification | Fatal by default; `--accept-inferred` retains limits | Retained if generated |
-| Other text or missing observations | Text preserved or blank, flagged in audit | Retained as raw text in intermediates |
+A PDF gyors támpontja szerint 10% alatt jó, 10–30% között meg kell nézni, mire használod, 30% fölött gond van. Ez nem írja felül a konkrét vizsgálat elfogadási feltételeit. A tényleges mérési adatok és a jó kiosztás fontosabbak, mint hogy minden cella tele legyen.
 
-The 47 process names match the Cpk builder. Genuine nonzero-width limits
-are not hidden merely because a name is listed. Some classifications were
-inferred from source data and require engineering confirmation.
+## 5. Kimenetek: mit ellenőrizz, mielőtt továbbküldöd?
 
-In the separate `RR NONMEASUREMENT` worksheet, observations occupy the same
-row/column positions as the input sheet; missing tokens are normalized to blank.
-The `merged.txt` file retains original raw text. Split coordinate R&R may
-be suitable for variation-based analysis; tolerance-based R&R requires a
-valid tolerance interval. The template's handling of blank input columns and
-missing limits has not been verified on the actual NAS template.
-
-## 6. Output files and eligibility audit
-
-| Output | Purpose |
+| Fájl | Mire való? |
 | --- | --- |
-| `generated__rr_1_50.xlsx`, `generated__rr_51_100.xlsx`, … | One workbook per block of up to 50 characteristics. |
-| `rr_sources.csv` | 100 fixed Excel observation rows with folder, repeat slot and DCL filename. |
-| `rr_limit_audit.csv` | Raw/calculated limits and review reasons. |
-| `rr_characteristic_audit.csv` | Numeric observation counts, missing/text counts, eligibility and workbook/column mapping. |
-| `merged.txt` | Raw observations for all characteristic rows and all fixed slots. |
-| `limits.txt` | Transposed raw and calculated specification metadata. |
-| `output_multi_col.txt` | Per-folder raw observation matrix, inside each existing numbered folder. |
+| `rr_sources.csv` | Excel-sor, mappa, ismétlési hely és forrásfájl; az üres hely is látszik. |
+| `rr_limit_audit.csv` | Nyers határ, számolt LSL/USL, értelmezési mód és felülvizsgálati ok. |
+| `rr_characteristic_audit.csv` | Számos, hiányzó és szöveges értékek, üres fájlhelyek, besorolás, munkafüzet és Excel-oszlop. |
+| `generated__rr_1_50.xlsx`, `generated__rr_51_100.xlsx`, … | Excel a jellemzők blokkjaihoz; az utolsó fájlnév a tényleges utolsó jellemzőnél végződik. |
+| `merged.txt` / `limits.txt` | Nyers mérések fix helyekkel / nyers és számolt határadatok transzponálva. |
+| `output_multi_col.txt` | A nyers mérési mátrix a meglévő számozott mappákban. |
 
-`--check` produces the three CSV audits once DCL collection succeeds. It may
-still fail on unresolved limit review after writing those audits. It does not
-write the TXT intermediates or open the Excel template.
-
-| `import_status` | Interpretation |
+| `import_status` | Mit jelent? |
 | --- | --- |
-| `NUMERIC_CANDIDATE` | Complete numerical observations and two-sided limits. Not proof of a valid R&R study. |
-| `EXCLUDED_NONMEASUREMENT` | Recognized process step / categorical identifier. |
-| `NUMERIC_WITHOUT_TWO_SIDED_TOLERANCE` | Complete numeric observations without a full tolerance interval. |
-| `INCOMPLETE_OR_NONNUMERIC` | Missing slots, missing readings or text readings. |
-| `REVIEW_LIMITS` | Limits need review (when not already excluded/incomplete). |
+| `NUMERIC_CANDIDATE` | Teljes számos bemenet, kétoldali tűrés. Még nem bizonyíték jó R&R-re. |
+| `EXCLUDED_NONMEASUREMENT` | Folyamatlépés vagy kategória, nem számos R&R-bemenet. |
+| `NUMERIC_WITHOUT_TWO_SIDED_TOLERANCE` | Teljes számos bemenet, de nincs teljes kétoldali tűrés. |
+| `INCOMPLETE_OR_NONNUMERIC` | Hiányzó fájlhely, érték vagy nem számos mérés. |
+| `REVIEW_LIMITS` | Ellenőrzendő határ; az előrébb vizsgált kizárás vagy hiány más státuszt adhat. |
 
-Workbooks are staged before publication, but replacement is atomic per file,
-not across the whole report set. Old output files may remain after a failed
-or shorter run. Check exit status, timestamps and audits. No DCL is modified.
+**Pontosítva:** a `--check` a három auditot csak a sikeres adatgyűjtés után írja ki; határ-felülvizsgálati hibát még utána is jelezhet. A munkafüzetek előbb ideiglenes mappába készülnek, aztán fájlonként kerülnek a helyükre; a teljes készlet cseréje nem egyetlen művelet. Rövidebb vagy hibás futásnál régi `generated__rr_*.xlsx` maradhat. Nézd a kilépési kódot, az időbélyegeket és a forrástérképet. A builder nem írja át a DCL-eket.
 
-## 7. Shared tolerance configuration — `tolerance_config.json`
+**JSON-keresési sorrend:** `--tolerance-config` → az R&R gyökér (`--root`) → EXE/script mappája → beépített alap. A számozott almappák itt nem kapnak külön JSON-t. Ellenőrizd a konzol `Tolerance configuration:` sorát. A tűrést a generált Excelben is mindig nézd át; R&R-nél nem mindig olyan feltűnő a rossz határ, mint Cpk-nál.
 
-Both projects use identical `tolerance_policy.py` and `tolerance_config.json` files.
-The Python module is bundled when compiling. Keep the JSON external and editable;
-JSON-only changes do not require recompilation.
+## Közös tűrésbeállítás: `tolerance_config.json`
 
-**Configuration file precedence (highest first):**
+> [!IMPORTANT]
+> **Pontosítva: a `-1` nem mindenhol ugyanaz.** Százalékos módban bármelyik oldalon azt jelenti, hogy nincs határ. Abszolút módban viszont tényleges határérték. Ne cseréld ki csak azért, hogy ne legyen üres a cella.
 
-1. `--tolerance-config "PATH\file.json"`
-2. `tolerance_config.json` in the input root (`--root`)
-3. `tolerance_config.json` beside the script or executable
-4. Built-in defaults (percentage mode with the same three absolute patterns)
+A tesztlogban a `30` lehet 30% vagy maga a határ. A látott értékekből ezt nem lehet kitalálni. A tesztprogram/specifikáció alapján döntsd el, aztán nézd meg az auditban, mit vett belőle a generátor. A `tolerance_policy.py` bekerül az EXE-be, a JSON maradjon mellette külön: a JSON szerkesztéséhez nem kell új EXE.
 
-Only one configuration is loaded; files are not merged. An explicitly selected missing
-or invalid file causes an error. Read the console's `Tolerance configuration:` line
-to verify which policy is active.
-
-### Shipped JSON (unchanged)
+### Alap JSON
 
 ```json
 {
@@ -251,81 +141,26 @@ to verify which policy is active.
 }
 ```
 
-### Editable keys
-
-| JSON key | Accepted values / purpose |
+| Kulcs | Mire való? |
 | --- | --- |
-| **`default_numeric_mode`** | `"relative"` (alias `"percent"`), `"absolute"` or `"require_explicit"`. Applies to numeric nominals not otherwise classified. |
-| **`absolute_patterns`** | List of regex patterns for characteristics whose raw limits are actual LSL/USL values. |
-| **`relative_patterns`** | List of regex patterns for percentage tolerances. |
-| **`name_overrides`** | Object mapping exact characteristic names to `"absolute"` or `"relative"`/`"percent"`. Case-insensitive. Applies to every occurrence of that name. |
-| **`index_overrides`** | Object mapping quoted, positive, 1-based DCL record positions to `"absolute"` or `"relative"`/`"percent"`. The header is not a record. |
+| `default_numeric_mode` | Alapmód számos névleges értékhez: `relative` (másik neve `percent`), `absolute` vagy `require_explicit`. Az utolsó módban a besorolatlan eset hibát ad. |
+| `absolute_patterns` / `relative_patterns` | Reguláris kifejezések, a teljes névre illesztve, kis- és nagybetűtől függetlenül. Ha mindkét lista illeszkedik, felülírás hiányában hiba. |
+| `name_overrides` | Pontos jellemzőnévhez rendelt mód. Kis- és nagybetű nem számít. Azonos név esetén minden előfordulásra érvényes. |
+| `index_overrides` | A DCL-rekord sorszámához rendelt mód. Az első mérési rekord `"1"`; a fejléc nem számít bele. |
 
-**Precedence inside the policy:** index override → name override → regex pattern →
-`nom_nom` convention (absolute) → numeric default. An explicit `%` marker selects
-percentage mode, but conflicts with any already selected absolute mode (including
-the `nom_nom` convention). Matching both pattern lists is an error unless an
-index/name override already resolves the mode. Patterns are case-insensitive
-full matches, not substring searches.
+A sorrend: **sorszám → név → minta → `nom_nom` esetén abszolút → számos névleges értéknél alapmód**. Az explicit `%` jel százalékos módot választ; ha a fenti szabály addigra már abszolút módot választott, a kettő együtt hiba. Ha X/Y bontás, tesztprogramcsere vagy sorrendváltozás volt, nézd át újra a sorszám szerinti felülírásokat. JSON-ban dupla idézőjelek kellenek; komment és záró vessző nem mehet bele.
 
-### Example: an alternative, explicitly selected JSON
-
-This is illustrative, **not a recommended change to your engineering tolerances**.
-Only use overrides confirmed by the test specification.
-
-```json
-{
-  "default_numeric_mode": "relative",
-  "absolute_patterns": ["D\\d+_TI_INTE", "D\\d+_TAIL_INTE", "D\\d+_TAIL_WAVE"],
-  "relative_patterns": [],
-  "name_overrides": {"EXAMPLE_VOLTAGE": "absolute"},
-  "index_overrides": {"80": "relative"}
-}
-```
-
-JSON requires double quotes, doubled backslashes in regex strings, no comments
-and no trailing commas. Index overrides refer to the current DCL layout, so
-recheck them after chroma splitting, a test-program revision or a change in
-record order. Do not copy index overrides blindly between products.
-
-### Interpretation of limits
-
-| Nominal / raw lower / raw upper | Mode | Calculated LSL / USL |
+| Névleges / nyers alsó / nyers felső | Mód | Kapott LSL / USL |
 | --- | --- | --- |
-| `100 / 5 / 10` | Relative | `95 / 110` |
-| `100 / 95 / 110` | Absolute | `95 / 110` |
-| `nom_nom / 7.225e-07 / 9.775e-07` | Absolute by convention | `7.225e-07 / 9.775e-07` |
-| `100 / -1 / 10` | Relative | blank / `110` |
-| `0 / 10 / 10` | Relative | `0 / 0` (zero-width; review or known process step) |
+| `100 / 5 / 10` | Százalékos | `95 / 110` |
+| `100 / 95 / 110` | Abszolút | `95 / 110` |
+| `nom_nom / 7.225e-07 / 9.775e-07` | Abszolút az alapkonvenció szerint | `7.225e-07 / 9.775e-07` |
+| `100 / -1 / 10` | Százalékos | üres / `110` |
+| `0 / 10 / 10` | Százalékos | `0 / 0`; nézd meg a besorolást |
 
-Relative formula: `LSL = nominal - abs(nominal) × lower/100`;
-`USL = nominal + abs(nominal) × upper/100`.
+Százaléknál: `LSL = nominal - abs(nominal) × alsó / 100`, `USL = nominal + abs(nominal) × felső / 100`. Az üres, `-`, `nan`, `n/a`, `none`, `null` értékek hiányt jelentenek. Fordított vagy hibás határt a program nem javít helyetted. A JSON a határérték értelmezését állítja, nem a mintaválasztást, a munkafüzetet vagy a képleteket.
 
-Missing tokens are blank, `-`, `nan`, `n/a`, `none`, and `null` (case-insensitive).
-The numeric `-1` is a no-limit sentinel **only in percentage mode**; in absolute
-mode it is a real numeric limit. Missing or nonnumeric observations do not become
-zero. Unknown invalid limit syntax, reversed limits and conflicting units are
-not silently corrected.
+## 7. Kapcsolódó leírás
 
-`require_explicit` is a useful diagnostic mode when engineering tolerance modes
-need to be classified: unclassified numeric tolerance cases raise an error.
-It does not disable existing patterns or the `nom_nom` convention.
-Neither JSON file configures sample selection, process-step names, Excel layouts,
-or statistical formulas; those are implemented in each builder's `main.py`.
-
-## 8. Troubleshooting / verification notes
-
-| Symptom | Action |
-| --- | --- |
-| Expected 10 files | Complete the numbered folder; use `--allow-incomplete` only for preview. |
-| Characteristic mismatch | Correct the input study; do not remove samples just to make the study pass. |
-| Zero-width review error | Review `rr_limit_audit.csv`; use `--accept-inferred` only for intentional limits. |
-| Template not found / missing sheet | Check NAS access and the required `FICHIER DE MESU` worksheet. |
-| Output replacement error | Close workbooks in Excel and check permissions. |
-| Unexpected eligibility | Inspect `rr_characteristic_audit.csv` and check measurement/part mapping. |
-
-The checked project's prior regression tests used a synthetic 100-file study and
-a stand-in template, as well as production data for import checks. Actual
-`base_rr.xlsx`, a genuine designed 10×10 study, Excel formula recalculation and
-Windows EXE execution have not been verified. This README was checked against
-the current source, JSON and Python CLI help; no source or JSON was changed.
+- [Cpk Builder: 101](README_CPK.md)
+- Alap: `101 randr.pdf`, `FIGYELEM.pdf`, `Ez is fontos.pdf`. Az import működése nem helyettesíti a valódi vizsgálat, az éles Excel-sablon képletei és a Windows EXE ellenőrzését. Ha idáig eljutottál, pacsi.
