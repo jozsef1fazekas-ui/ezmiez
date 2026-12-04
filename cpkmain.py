@@ -2,6 +2,7 @@ from pathlib import Path
 import csv
 import argparse
 from dataclasses import replace
+from datetime import date
 # Defer dependency errors to main(), so a console EXE can display them and pause.
 DEPENDENCY_ERROR = None
 try:
@@ -48,6 +49,44 @@ def log(msg):
 # ==========================================================
 # HELPERS
 # ==========================================================
+def prompt_required(prompt):
+    """Collect nonempty report metadata as literal text."""
+    while True:
+        value = input(prompt).strip()
+        if value and not re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", value):
+            return value
+        print("Please enter a nonempty value without invalid control characters.")
+
+
+def report_names(product_designation):
+    """Build Windows-compatible filenames and Excel-compatible sheet names."""
+    filename_product = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", product_designation)
+    # Keep the filename component within Windows' 255 UTF-16-unit limit,
+    # including the Cpk_ prefix and .xlsx extension.
+    filename_product = (filename_product.encode("utf-16-le")[:246 * 2]
+                        .decode("utf-16-le", errors="ignore").rstrip(" ."))
+    filename_product = filename_product or "Product"
+
+    sheet_name = re.sub(r"[\[\]:*?/\\\x00-\x1f]", "_", product_designation)
+    # Excel limits sheet titles to 31 characters and disallows leading/trailing apostrophes.
+    sheet_name = (sheet_name.encode("utf-16-le")[:31 * 2]
+                  .decode("utf-16-le", errors="ignore").strip(" '")) or "Product"
+    if sheet_name.casefold() == "history":
+        sheet_name += "_"  # Reserved by Excel.
+    return f"Cpk_{filename_product}.xlsx", sheet_name
+
+
+def populate_report_header(ws, product_designation, equipment_id, sheet_name):
+    ws.title = sheet_name
+    # The template's merged header cells are anchored at C2, C3 and I3.
+    ws["C2"] = product_designation
+    ws["C2"].data_type = "s"
+    ws["C3"] = equipment_id
+    ws["C3"].data_type = "s"
+    ws["I3"] = date.today()
+    ws["I3"].number_format = "yyyy-mm-dd"
+
+
 # A single numeric measurement, optionally followed by a unit.
 # Do not extract the first half of composite values such as 0.59_0.41.
 def extract_numeric(text):
@@ -287,10 +326,18 @@ def generate_folder(args, root, scan_root):
     merged_file = root / "merged.txt"
     limits_file = root / "limits.txt"
     base_cpk_file = args.template.resolve()
-    output_cpk_file = root / "gen_cpk.xlsx"
     print("=" * 70)
     print("CPK GENERATOR")
     print("=" * 70)
+    if not input_folder.exists():
+        raise FileNotFoundError(f"Input folder not found:\n{input_folder}")
+
+    # Every DCL folder is an independent report with its own header.
+    product_designation = prompt_required("Product designation: ")
+    equipment_id = prompt_required("Measurement equipment ID: ")
+    output_filename, sheet_name = report_names(product_designation)
+    output_cpk_file = root / output_filename
+
     config_path = args.tolerance_config
     if config_path is None and not (root / "tolerance_config.json").exists():
         scan_config = scan_root / "tolerance_config.json"
@@ -302,7 +349,7 @@ def generate_folder(args, root, scan_root):
     policy = resolve_policy(root, config_path)
     log(f"FROZEN           = {getattr(sys, 'frozen', False)}")
     if output_cpk_file.exists():
-        print("NOTICE: an existing gen_cpk.xlsx will be replaced only on successful workbook save. "
+        print(f"NOTICE: an existing {output_cpk_file.name} will be replaced only on successful workbook save. "
               "If this run fails, do not use the older report as current.")
 
     for name, path in (
@@ -311,9 +358,6 @@ def generate_folder(args, root, scan_root):
         ("BASE_CPK_FILE", base_cpk_file), ("OUTPUT_CPK_FILE", output_cpk_file)
     ):
         log(f"{name:16} = {path}")
-
-    if not input_folder.exists():
-        raise FileNotFoundError(f"Input folder not found:\n{input_folder}")
 
     dcl_files = sorted((f for f in input_folder.iterdir()
                         if f.is_file() and f.suffix.lower() == ".dcl"),
@@ -479,6 +523,7 @@ def generate_folder(args, root, scan_root):
         raise FileNotFoundError(f"Template not found:\n{base_cpk_file}")
     wb = load_workbook(base_cpk_file)
     ws = wb.active
+    populate_report_header(ws, product_designation, equipment_id, sheet_name)
     start_row = 5
     last_row = start_row + len(limits_data) - 1
     last_col_no = 16 + amount_of_dcl
