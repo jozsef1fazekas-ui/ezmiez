@@ -5,6 +5,7 @@ Run from any working directory. Input folders 1..10 (or 01..10) are next to the 
 """
 from pathlib import Path
 from dataclasses import dataclass
+from datetime import date
 import argparse
 import csv
 import sys
@@ -25,6 +26,7 @@ ROOT = (Path(sys.executable) if getattr(sys, "frozen", False)
         else Path(__file__)).resolve().parent
 TEMPLATE_FILE = Path(r"\\nas1\minbizt4\!Felhasználók\Fazekas\base_rr.xlsx")
 SHEET_NAME = "FICHIER DE MESU"
+RECAP_SHEET = "RECAPITULAT"
 GROUP_SIZE = 50                       # characteristics per workbook
 FOLDER_COUNT = 10
 FILES_PER_FOLDER = 10                 # sample template uses 100 fixed slots
@@ -158,6 +160,59 @@ def set_cell(ws, r, c, value):
     if isinstance(value, str):
         cell.data_type = "s"          # literal text, not an Excel formula
 
+@dataclass(frozen=True)
+class ReportHeader:
+    product_name: str
+    product_id: str
+    measurement_tool: str
+    report_date: date
+
+
+def prompt_required(prompt):
+    while True:
+        value = input(prompt).strip()
+        if value and not re.search(r"[\x00-\x1f]", value):
+            return value
+        print("Please enter a nonempty value without invalid control characters.")
+
+
+def prompt_report_header():
+    return ReportHeader(
+        prompt_required("Product name: "),
+        prompt_required("Product ID: "),
+        prompt_required("Measurement tool name: "),
+        date.today(),
+    )
+
+
+def report_filename(product_name, first, last):
+    # The characteristic range remains in the filename because each workbook
+    # holds at most 50 characteristics. Limit Windows filename component length.
+    if product_name is None:
+        # --check has no report header; this is a pattern, not an actual file.
+        return f"RR_<product>_{first}_{last}.xlsx"
+    safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", product_name)
+    suffix = f"_{first}_{last}.xlsx"
+    available = 255 - len("RR_" + suffix)
+    safe = (safe.encode("utf-16-le")[:available * 2]
+            .decode("utf-16-le", errors="ignore").rstrip(" .")) or "Product"
+    return f"RR_{safe}{suffix}"
+
+
+def existing_reports(root):
+    # Recognize both the previous and the new naming convention.
+    return {p for p in root.iterdir() if p.is_file() and
+            re.fullmatch(r"(?:generated__rr_\d+_\d+|RR_.+_\d+_\d+)\.xlsx",
+                         p.name, re.IGNORECASE)}
+
+
+def populate_report_header(recap, header):
+    for r, value in enumerate((header.product_name, header.product_id,
+                               header.measurement_tool, header.report_date), 1):
+        set_cell(recap, r, 11, value)
+    recap["K4"].number_format = "yyyy-mm-dd"
+
+
 def numbered_folder(root, folder_no):
     plain = root / str(folder_no)
     padded = root / f"{folder_no:02d}"
@@ -245,7 +300,7 @@ def write_audit(root, slots, records, specs):
     write_limit_audit(root/"rr_limit_audit.csv",
                       ((r.name, r.nominal, r.lower, r.upper) for r in records), specs)
 
-def write_characteristic_audit(root, records, values, specs, classifications, slots):
+def write_characteristic_audit(root, records, values, specs, classifications, slots, product_name=None):
     """Distinguish numeric-study candidates from excluded/preview columns."""
     rows = []
     present = [i for i, path in enumerate(slots) if path is not None]
@@ -266,7 +321,7 @@ def write_characteristic_audit(root, records, values, specs, classifications, sl
         start = i // GROUP_SIZE * GROUP_SIZE
         rows.append([i+1, rec.name, kind, status, numeric, missing, text,
                      len(slots)-len(present), spec.lsl, spec.usl,
-                     f"generated__rr_{start+1}_{min(start+GROUP_SIZE,len(records))}.xlsx",
+                     report_filename(product_name, start+1, min(start+GROUP_SIZE,len(records))),
                      FIRST_COL+i%GROUP_SIZE])
     write_table(root/"rr_characteristic_audit.csv", [
         ["index", "characteristic", "classification", "import_status",
@@ -293,7 +348,7 @@ def write_intermediates(root, records, raw, specs):
             a, b = j*FILES_PER_FOLDER, (j+1)*FILES_PER_FOLDER
             write_table(folder/"output_multi_col.txt", (row[a:b] for row in raw))
 
-def generate_workbooks(root, template, records, values, specs, classifications, staging):
+def generate_workbooks(root, template, records, values, specs, classifications, staging, header):
     outputs = []
     for start in range(0, len(records), GROUP_SIZE):
         end = min(start + GROUP_SIZE, len(records))
@@ -333,7 +388,8 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                         set_cell(ws, r, c, v)
                         
             # Number recap rows to match the generated workbook filename.
-            recap = wb["RECAPITULAT"]
+            recap = wb[RECAP_SHEET]
+            populate_report_header(recap, header)
             for offset in range(GROUP_SIZE):
                 recap.cell(8 + offset, 13).value = (
                     start + offset + 1 if start + offset < end else None)
@@ -341,7 +397,7 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
             if wb.calculation is not None:
                 wb.calculation.fullCalcOnLoad = True
                 wb.calculation.forceFullCalc = True
-            output = root / f"generated__rr_{start+1}_{end}.xlsx"
+            output = root / report_filename(header.product_name, start+1, end)
             wb.save(staging / output.name)
             outputs.append(output)
             log(f"Prepared: {output.name} ({end-start} characteristics)")
@@ -374,6 +430,7 @@ def main(argv=None):
     if not root.is_dir():
         raise FileNotFoundError(root)
     print("="*70 + "\nRR GENERATOR - ALL IN ONE\n" + "="*70)
+    header = None if args.check else prompt_report_header()
     config = args.tolerance_config
     if config is None and not (root/"tolerance_config.json").exists():
         adjacent = ROOT/"tolerance_config.json"
@@ -385,13 +442,15 @@ def main(argv=None):
     log(f"TEMPLATE         = {template}")
     log(f"EXPECTED SLOTS   = {FOLDER_COUNT} x {FILES_PER_FOLDER}")
     log(f"MODE             = {'CHECK' if args.check else 'GENERATE'}")
-    if list(root.glob("generated__rr_*.xlsx")):
+    if existing_reports(root):
         print("NOTICE: existing R&R reports may be from an earlier run; check completion and timestamps.")
     print(f"Searching numbered folders in: {root}")
     slots = discover(root, args.allow_incomplete)
     records, raw, values, specs, classifications = collect(slots, policy)
     write_audit(root, slots, records, specs)
-    audit_rows = write_characteristic_audit(root, records, values, specs, classifications, slots)
+    audit_rows = write_characteristic_audit(
+        root, records, values, specs, classifications, slots,
+        header.product_name if header else None)
     for kind in ("process", "categorical", "coordinate"):
         print(f"{kind.capitalize()} characteristics: {classifications.count(kind)}")
     print("Characteristic eligibility audit: rr_characteristic_audit.csv")
@@ -417,7 +476,8 @@ def main(argv=None):
         return []
     if not template.is_file():
         raise FileNotFoundError(f"Template not found: {template}")
-    planned = [root / f"generated__rr_{start+1}_{min(start+GROUP_SIZE,len(records))}.xlsx"
+    planned = [root / report_filename(header.product_name, start+1,
+                                      min(start+GROUP_SIZE,len(records)))
                for start in range(0,len(records),GROUP_SIZE)]
     if template in [path.resolve() for path in planned]:
         raise ValueError("The template is also an output filename. Copy it to "
@@ -432,8 +492,8 @@ def main(argv=None):
     write_intermediates(root, records, raw, specs)
     with tempfile.TemporaryDirectory(prefix=".rr_stage_", dir=root) as tmp:
         outputs = generate_workbooks(root, template, records, values, specs,
-                                     classifications, Path(tmp))
-    stale = set(root.glob("generated__rr_*.xlsx")) - set(outputs)
+                                     classifications, Path(tmp), header)
+    stale = existing_reports(root) - set(outputs)
     if stale:
         print("WARNING: older R&R workbooks remain in the directory: "
               + ", ".join(x.name for x in sorted(stale)))
