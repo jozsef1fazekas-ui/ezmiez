@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import win32com.client as win32
 import time
 
-
+##this nonsense is to spam useless info about expiring / expired deviations that none would ever read anyway
 ############### to the terminal to build an exe
 #pip install pyinstaller
 #pyinstaller --onefile 'your_script'.py
