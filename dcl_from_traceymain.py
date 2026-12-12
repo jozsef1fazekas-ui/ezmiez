@@ -78,13 +78,17 @@ def build_dcl_filename(pd, rows, serial_col, date_col):
     return f"{serial}__{date}.dcl"
 
 
+def synthetic_name(path):
+    name=path.stem.casefold()
+    return any(s in name for s in ("synthetic_test_only", "synthetic test only", "synthetic-test-only"))
+
 def choose_input(root, explicit):
     if explicit is not None:
         source = explicit.resolve()
     else:
         matches = [p for p in root.iterdir()
                    if p.is_file() and p.suffix.lower() == ".xlsx"
-                   and "src" in p.name.casefold() and not p.name.startswith("~$")]
+                   and "src" in p.name.casefold() and not p.name.startswith("~$") and not synthetic_name(p)]
         if not matches:
             raise FileNotFoundError(f"No Excel file containing 'src' found in {root}")
         matches.sort(key=lambda p: (p.stat().st_mtime_ns, p.name.casefold(), p.name),
@@ -96,6 +100,8 @@ def choose_input(root, explicit):
             print(f"WARNING: {len(matches)} source workbooks; using newest: {source.name}")
     if not source.is_file() or source.suffix.lower() != ".xlsx":
         raise FileNotFoundError(f"Expected an existing .xlsx source: {source}")
+    if synthetic_name(source):
+        raise ValueError("Synthetic report copies are not valid Tracey source files.")
     return source
 
 
@@ -241,6 +247,8 @@ def main(argv=None):
     total_records = 0
     sheet_names = set()
     with pd.ExcelFile(source, engine="openpyxl") as xls:
+        if any(name.casefold()=="synthetic test audit" for name in xls.sheet_names):
+            raise ValueError("Synthetic report copy; DCL export is blocked.")
         print(f"Worksheets found: {len(xls.sheet_names)}")
         for sheet_name in xls.sheet_names:
             folder_name = safe_filename(sheet_name)
