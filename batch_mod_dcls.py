@@ -1,321 +1,114 @@
-from pathlib import Path
-import sys
+#!/usr/bin/env python3
+"""Preview and apply literal DCL replacements; one header record is protected.
+Compatible with the Cpk and R&R builders. Backups are mandatory on apply.
+"""
+import argparse
+import csv
+import io
+import os
 import re
+import sys
+import tempfile
+from pathlib import Path
 
-# ============================================================
-# CONFIGURATION
-# ============================================================
+ROOT = (Path(sys.executable) if getattr(sys, 'frozen', False) else Path(__file__)).resolve().parent
 
-# First 2 lines are treated as header and are NEVER modified
-HEADER_LINES = 2
 
-# ============================================================
-# Root = folder where the EXE (or script) is located
-# ============================================================
+def split_header(text):
+    # Builders consume one CSV header record, which may contain quoted newlines.
+    lines = text.splitlines(keepends=True)
+    reader = csv.reader(lines, strict=True, skipinitialspace=True)
+    if not any(next(reader, [])):
+        raise ValueError('Missing DCL header')
+    return ''.join(lines[:reader.line_num]), ''.join(lines[reader.line_num:])
 
-if getattr(sys, "frozen", False):
-    ROOT_DIR = Path(sys.executable).parent
-else:
-    ROOT_DIR = Path(__file__).resolve().parent
 
-# ============================================================
-# COLLECT REPLACEMENT PAIRS
-# ============================================================
+def validate_body(body):
+    rows = [tuple(x.strip() for x in r) for r in csv.reader(io.StringIO(body, newline=''), strict=True, skipinitialspace=True) if any(x.strip() for x in r)]
+    if not rows or any(len(r) != 6 or not r[1] or any('\x00' in v for v in r) for r in rows):
+        raise ValueError('Expected nonempty six-field DCL measurement records')
+    return rows
 
-replacements = []
 
-print("Enter find/replace pairs.")
-print("Leave 'Find text' blank when finished.\n")
+def propose(raw, replacements, allow_measurement_edits=False):
+    bom = b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b''
+    header, body = split_header(raw[len(bom):].decode('utf-8', errors='strict'))
+    before = validate_body(body)
+    counts = []
+    for old, new in replacements:
+        counts.append(body.count(old))
+        body = body.replace(old, new)
+    after = validate_body(body)
+    if len(before) != len(after):
+        raise ValueError('Replacement changes number of measurement records')
+    if not allow_measurement_edits and any(a[2] != b[2] or a[0] != b[0] for a,b in zip(before, after)):
+        raise ValueError('Replacement changes status or measured values. Use --allow-measurement-edits only for authorized data conversion.')
+    return bom + (header + body).encode('utf-8'), counts
 
-while True:
-    find_text = input("Find text: ").strip()
 
-    if not find_text:
-        break
-
-    replace_text = input(
-        "Replace with (leave blank to delete): "
-    )
-
-    replacements.append(
-        (find_text, replace_text)
-    )
-
-    print()
-
-if not replacements:
-    print("No replacement pairs entered.")
-    input("\nPress Enter to exit...")
-    raise SystemExit(0)
-
-# ============================================================
-# SHOW SETTINGS
-# ============================================================
-
-print("\n" + "=" * 60)
-print("SETTINGS")
-print("=" * 60)
-print(f"Root folder       : {ROOT_DIR}")
-print(f"Protected header  : First {HEADER_LINES} lines")
-
-print("\nReplacement pairs:")
-
-for idx, (find_text, replace_text) in enumerate(
-    replacements,
-    start=1
-):
-    print(
-        f"{idx}. '{find_text}' -> '{replace_text}'"
-    )
-
-print("=" * 60)
-
-# ============================================================
-# PREVIEW SCAN
-# ============================================================
-
-files_scanned = 0
-files_to_modify = 0
-total_hits = 0
-
-preview_changes = []
-
-print("\nScanning .dcl files...\n")
-
-for file in ROOT_DIR.rglob("*.dcl"):
-
-    files_scanned += 1
-
+def atomic_replace(path, raw):
+    fd, name = tempfile.mkstemp(prefix='dcl_stage_', dir=path.parent)
     try:
+        with os.fdopen(fd, 'wb') as out:
+            out.write(raw); out.flush(); os.fsync(out.fileno())
+        os.chmod(name, path.stat().st_mode)
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
 
-        content = file.read_text(
-            encoding="utf-8",
-            errors="ignore"
-        )
 
-        lines = content.splitlines(
-            keepends=True
-        )
-
-        header = "".join(
-            lines[:HEADER_LINES]
-        )
-
-        body = "".join(
-            lines[HEADER_LINES:]
-        )
-
-        file_changes = []
-
-        for find_text, replace_text in replacements:
-
-            count = body.count(find_text)
-
-            if count:
-
-                snippet = ""
-
-                match = re.search(
-                    re.escape(find_text),
-                    body
-                )
-
-                if match:
-
-                    start = max(
-                        0,
-                        match.start() - 40
-                    )
-
-                    end = min(
-                        len(body),
-                        match.end() + 40
-                    )
-
-                    snippet = (
-                        body[start:end]
-                        .replace("\r", " ")
-                        .replace("\n", " ")
-                    )
-
-                file_changes.append({
-                    "find": find_text,
-                    "replace": replace_text,
-                    "count": count,
-                    "snippet": snippet
-                })
-
-                total_hits += count
-
-        if file_changes:
-
-            files_to_modify += 1
-
-            preview_changes.append({
-                "file": file,
-                "changes": file_changes
-            })
-
-    except OSError as e:
-
-        print(
-            f"[ERROR] {file}: {e}"
-        )
-
-# ============================================================
-# PREVIEW RESULTS
-# ============================================================
-
-print("\n" + "=" * 60)
-print("PREVIEW")
-print("=" * 60)
-
-if not preview_changes:
-
-    print(
-        "No matches found in any file."
-    )
-
-    print(
-        f"\nFiles scanned: {files_scanned}"
-    )
-
-    input("\nPress Enter to exit...")
-    raise SystemExit(0)
-
-for item in preview_changes:
-
-    print(
-        f"\nFILE: {item['file']}"
-    )
-
-    for change in item["changes"]:
-
-        print(
-            f"  '{change['find']}' "
-            f"-> "
-            f"'{change['replace']}' "
-            f"({change['count']} occurrences)"
-        )
-
-        if change["snippet"]:
-
-            print(
-                f"     Example: "
-                f"...{change['snippet']}..."
-            )
-
-print("\n" + "=" * 60)
-print(f"Files scanned:         {files_scanned}")
-print(f"Files to modify:       {files_to_modify}")
-print(f"Total replacements:    {total_hits}")
-print("=" * 60)
-
-# ============================================================
-# CONFIRM
-# ============================================================
-
-confirm = input(
-    "\nApply these changes? (Y/N): "
-).strip().lower()
-
-if confirm not in (
-    "y",
-    "yes"
-):
-    print("Operation cancelled.")
-    input("\nPress Enter to exit...")
-    raise SystemExit(0)
-
-# ============================================================
-# APPLY CHANGES
-# ============================================================
-
-files_modified = 0
-total_replacements = 0
-
-print("\nApplying changes...\n")
-
-for item in preview_changes:
-
-    file = item["file"]
-
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--root', type=Path, default=ROOT)
+    p.add_argument('--replace', nargs=2, action='append', metavar=('FIND','REPLACE'))
+    p.add_argument('--check', action='store_true', help='Preview only')
+    p.add_argument('--allow-measurement-edits', action='store_true')
+    p.add_argument('--no-pause', action='store_true')
+    args = p.parse_args(argv)
+    root=args.root.resolve()
+    if not root.is_dir(): raise ValueError(f'Not a directory: {root}')
+    pairs=args.replace or []
+    if not pairs:
+        while True:
+            old=input('Find text (Enter to finish): ').strip()
+            if not old: break
+            pairs.append((old,input('Replace with: ')))
+    if not pairs: return 0
+    if any(not old for old,_ in pairs): raise ValueError('Empty search text')
+    paths=sorted((f for f in root.rglob('*') if f.is_file() and not f.is_symlink() and f.suffix.lower()=='.dcl'),key=lambda f:(str(f).casefold(),str(f)))
+    pending=[]
+    for path in paths:
+        raw=path.read_bytes()
+        try: new, counts=propose(raw,pairs,args.allow_measurement_edits)
+        except (ValueError,UnicodeError,csv.Error) as e: raise ValueError(f'{path}: {e}; no files changed') from e
+        if raw!=new:
+            pending.append((path,raw,new)); print(f'{path}: {sum(counts)} sequential replacements')
+            for (old,replacement),count in zip(pairs,counts):
+                if count: print(f'  {old!r} -> {replacement!r}: {count}')
+    print(f'{len(paths)} files checked; {len(pending)} to modify. First CSV record preserved.')
+    if args.check or not pending: return 0
+    for path,raw,new in pending:
+        if path.with_name(path.name+'.bak').exists(): raise FileExistsError(f'Backup already exists: {path}. Move backups before another apply.')
+        if path.read_bytes()!=raw: raise RuntimeError(f'Source changed: {path}')
+    if input('Apply changes with mandatory .dcl.bak backups? [y/N]: ').strip().lower() not in ('y','yes'): return 0
+    done=0
     try:
+        for path,raw,new in pending:
+            if path.read_bytes()!=raw: raise RuntimeError(f'Source changed: {path}')
+            with path.with_name(path.name+'.bak').open('xb') as f: f.write(raw)
+            atomic_replace(path,new); done+=1
+    except Exception:
+        print(f'{done} files already updated; backups retained. Batch is not transactional.',file=sys.stderr)
+        raise
+    print(f'Updated {done} files; original backups retained.')
+    return 0
 
-        content = file.read_text(
-            encoding="utf-8",
-            errors="ignore"
-        )
 
-        lines = content.splitlines(
-            keepends=True
-        )
-
-        header = "".join(
-            lines[:HEADER_LINES]
-        )
-
-        body = "".join(
-            lines[HEADER_LINES:]
-        )
-
-        modified_body = body
-        file_replacements = 0
-
-        for find_text, replace_text in replacements:
-
-            count = modified_body.count(
-                find_text
-            )
-
-            if count:
-
-                modified_body = (
-                    modified_body.replace(
-                        find_text,
-                        replace_text
-                    )
-                )
-
-                file_replacements += count
-
-        if file_replacements:
-
-            modified_content = (
-                header +
-                modified_body
-            )
-
-            file.write_text(
-                modified_content,
-                encoding="utf-8"
-            )
-
-            files_modified += 1
-            total_replacements += file_replacements
-
-            print(
-                f"[MODIFIED] {file} | "
-                f"Replacements: "
-                f"{file_replacements}"
-            )
-
-    except OSError as e:
-
-        print(
-            f"[ERROR] {file}: {e}"
-        )
-
-# ============================================================
-# SUMMARY
-# ============================================================
-
-print("\n" + "=" * 60)
-print("COMPLETE")
-print("=" * 60)
-print(f"Files scanned:      {files_scanned}")
-print(f"Files modified:     {files_modified}")
-print(f"Total replacements: {total_replacements}")
-print("=" * 60)
-
-input("\nPress Enter to exit...")
+if __name__=='__main__':
+    try: code=main()
+    except (OSError,ValueError,RuntimeError,KeyboardInterrupt,EOFError,csv.Error) as e:
+        print(f'ERROR: {e}',file=sys.stderr); code=1
+    if '--no-pause' not in sys.argv and (getattr(sys,'frozen',False) or sys.stdin.isatty()):
+        try: input('Press Enter to exit...')
+        except (EOFError,KeyboardInterrupt): pass
+    sys.exit(code)
