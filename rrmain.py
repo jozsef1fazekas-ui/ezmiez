@@ -1,4 +1,4 @@
-"""All-in-one DCL -> Gage R&R builder (Python 3.9+, openpyxl).
+"""All-in-one DCL -> Gage R&R builder, revision 3 (Python 3.9+, openpyxl).
 
 Run from any working directory. Input folders 1..10 (or 01..10) are next to the script
 (or executable), unless --root is supplied. Run --help for options.
@@ -17,6 +17,10 @@ import re
 DEPENDENCY_ERROR = None
 try:
     from openpyxl import load_workbook
+    from openpyxl.workbook.properties import CalcProperties
+    from openpyxl.worksheet.page import PageMargins
+    from openpyxl.worksheet.pagebreak import RowBreak, ColBreak
+    from openpyxl.styles import Alignment, Font
     from tolerance_policy import (Spec, calculate_spec, scalar, MISSING, resolve_policy,
                                   write_limit_audit, check_review)
 except ImportError as exc:
@@ -24,12 +28,24 @@ except ImportError as exc:
 
 ROOT = (Path(sys.executable) if getattr(sys, "frozen", False)
         else Path(__file__)).resolve().parent
-TEMPLATE_FILE = Path(r"\\nas1\minbizt4\!Felhasználók\Fazekas\base_rr.xlsx")
+DEFAULT_TEMPLATE_NAME = "base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx"
+SHARED_TEMPLATE_DIR = Path(r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr")
+
+TEMPLATE_FILE = ROOT / DEFAULT_TEMPLATE_NAME
+
 SHEET_NAME = "FICHIER DE MESU"
 RECAP_SHEET = "RECAPITULAT"
+GRAPH_SHEET = "GRAPHIQUES MSA"
+EMP_INPUT_ROWS = (288, 320, 324)
+
+
+def default_template():
+    """Prefer the new local template, then its shared copy; never silently use an old base."""
+    return TEMPLATE_FILE if TEMPLATE_FILE.is_file() else SHARED_TEMPLATE_DIR / DEFAULT_TEMPLATE_NAME
+
 GROUP_SIZE = 50                       # characteristics per workbook
 FOLDER_COUNT = 10
-FILES_PER_FOLDER = 10                 # sample template uses 100 fixed slots
+FILES_PER_FOLDER = 10                 # 10 ordered parts per trial block; 10th block is extra
 FIRST_COL = 6                         # F
 FIRST_ROW = 5
 DEBUG = True
@@ -348,15 +364,149 @@ def write_intermediates(root, records, raw, specs):
             a, b = j*FILES_PER_FOLDER, (j+1)*FILES_PER_FOLDER
             write_table(folder/"output_multi_col.txt", (row[a:b] for row in raw))
 
-def generate_workbooks(root, template, records, values, specs, classifications, staging, header):
+def resolved_units(records, raw):
+    """Resolve units from actual readings and nominal values; no unit conversion."""
+    result = []
+    for rec, readings in zip(records, raw):
+        units = {unit for value in (rec.nominal, *readings)
+                 for _, unit in (scalar(value),) if unit}
+        if len(units) > 1:
+            raise ValueError(f"{rec.name}: conflicting units {sorted(units)}")
+        result.append(next(iter(units), None))
+    return result
+
+
+def validate_template(wb):
+    """Check the known BASE layout before clearing characteristic-specific cells."""
+    required = {SHEET_NAME, RECAP_SHEET, GRAPH_SHEET, "CAPA VALEO", "CAPA QS9000"}
+    missing = required.difference(wb.sheetnames)
+    if missing:
+        raise ValueError(f"Template missing worksheets: {sorted(missing)}")
+    ws = wb[SHEET_NAME]
+    if any(ws.cell(r, c).data_type != "f" for r in (111, 112, 127, 129, 138)
+           for c in (FIRST_COL, FIRST_COL+GROUP_SIZE-1)):
+        raise ValueError("Unrecognized BASE calculation layout; expected 50 characteristics in F:BC")
+    emp = ws["F290"].data_type == "f"
+    if emp:
+        if ws["BC290"].data_type != "f" or "F288" not in str(ws["F116"].value):
+            raise ValueError("Unrecognized EMP layout; cannot safely reset optional inputs")
+        if any(ws.cell(r, c).data_type == "f" for r in EMP_INPUT_ROWS
+               for c in range(FIRST_COL, FIRST_COL+GROUP_SIZE)):
+            raise ValueError("EMP optional input rows contain formulas; use an unmodified BASE template")
+    elif ws["D281"].value is not None:
+        raise ValueError("Unknown EMP settings layout; use one of the supported BASE templates")
+    return emp
+
+
+def clear_chart_caches(graph):
+    """Remove old template chart data caches, not source formulas or chart formatting."""
+    for chart in graph._charts:
+        for component in chart._charts:
+            for series in component.series:
+                for name in ("cat", "val", "xVal", "yVal", "bubbleSize", "tx"):
+                    source = getattr(series, name, None)
+                    for ref_name, cache_name in (("numRef", "numCache"),
+                                                 ("strRef", "strCache"),
+                                                 ("multiLvlStrRef", "multiLvlStrCache")):
+                        ref = getattr(source, ref_name, None)
+                        if ref is not None and getattr(ref, "f", None):
+                            setattr(ref, cache_name, None)
+
+
+def merge_print_note(graph, row, text, height=28):
+    """Merge only known unused cells on a report note row, not chart data."""
+    if any(graph.cell(row, c).value is not None for c in (2, 3)):
+        raise ValueError(f"Unexpected contents in graph print note row {row}")
+    graph.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
+    cell = graph.cell(row, 1)
+    cell.value = text
+    cell.alignment = Alignment(vertical="center", wrap_text=True)
+    graph.row_dimensions[row].height = max(graph.row_dimensions[row].height or 15, height)
+
+
+def configure_graph_print(graph, emp, configurable, has_preview_columns):
+    """A4 portrait, separate print regions, matching the original A4 chart layout.
+
+    Fixed scale (rather than fitting the whole sheet) keeps each report region
+    readable. Chart source tables and dropdown helper columns are not printed.
+    """
+    if not emp and graph.print_area:
+        return  # preserve an original A4 template's own layout
+    areas = ["A1:C31", "A32:C60", "U1:AD44", "U45:AD88",
+             "U89:AD132", "U133:AD175"]
+    if emp:
+        hungarian = graph["A3"].value == "Jellemző"
+        label = "Jellemző: " if hungarian else "Characteristic: "
+        # EMP summary occupies its own page, without the A262:I265 source table.
+        # Original EMP rows were 30 pt each; compact single-line rows so both
+        # EMP charts and the summary fit a single A4 page per print region.
+        for row in range(230, 261):
+            label_text = str(graph.cell(row, 1).value or "")
+            graph.row_dimensions[row].height = 30 if len(label_text) > 40 or row in (235, 250, 251, 252) else 18
+        for row in (230, 231, 234):
+            merge_print_note(graph, row, graph.cell(row, 1).value, 30 if row == 231 else 23)
+        notes = "\n".join(str(graph.cell(r, 1).value) for r in (266, 267, 268))
+        merge_print_note(graph, 261, notes, 58)
+        graph["C232"] = f'="{label}"&$B$7' 
+        graph["C232"].alignment = Alignment(wrap_text=True, vertical="center")
+        graph.row_dimensions[232].height = 30
+        # Use the chart page's otherwise empty header/footer rows. Chart anchors
+        # are unchanged and end before the bottom boundary of each print region.
+        graph.merge_cells("U229:AD229")
+        graph["U229"] = f'="EMP | {label}"&$B$7'
+        graph["U229"].font = Font(bold=True, size=12)
+        graph.row_dimensions[229].height = 21
+        areas.extend(["A230:C261", "U229:AD268"])
+        if configurable:
+            graph.merge_cells("U290:AD290")
+            graph["U290"] = f'="{label}"&$B$7'
+            graph["U290"].font = Font(bold=True, size=12)
+            graph.row_dimensions[290].height = 21
+            areas.append("U269:AD291")
+    graph.print_area = areas
+    graph.print_title_rows = None
+    graph.print_title_cols = None
+    graph.row_breaks = RowBreak()
+    graph.col_breaks = ColBreak()
+    setup = graph.page_setup
+    setup.paperSize = graph.PAPERSIZE_A4
+    setup.orientation = graph.ORIENTATION_PORTRAIT
+    setup.scale = 85
+    setup.fitToWidth = None
+    setup.fitToHeight = None
+    setup.id = None
+    setup.usePrinterDefaults = False
+    graph.sheet_properties.pageSetUpPr.fitToPage = False
+    graph.sheet_properties.pageSetUpPr.autoPageBreaks = False
+    graph.page_margins = PageMargins(left=.35, right=.35, top=.45, bottom=.45,
+                                     header=.2, footer=.2)
+    graph.print_options.horizontalCentered = True
+    graph.print_options.verticalCentered = False
+    graph.print_options.gridLines = False
+    graph.print_options.headings = False
+    graph.oddFooter.right.text = "&P / &N"
+    graph.oddFooter.right.size = 9
+    if has_preview_columns:
+        graph.oddFooter.left.text = "Ellenőrizendő oszlopok / Review columns: rr_characteristic_audit.csv"
+        graph.oddFooter.left.size = 8
+
+
+def generate_workbooks(root, template, records, values, specs, classifications, staged_files, header, units=None):
     outputs = []
+    if units is None:
+        units = [scalar(rec.nominal)[1] or None for rec in records]
+    if not (len(records) == len(values) == len(specs) == len(classifications) == len(units)):
+        raise ValueError("Characteristic data arrays have different lengths")
+    if any(len(row) != FOLDER_COUNT*FILES_PER_FOLDER for row in values):
+        raise ValueError("Each characteristic must have exactly 100 fixed measurement slots")
     for start in range(0, len(records), GROUP_SIZE):
         end = min(start + GROUP_SIZE, len(records))
         wb = load_workbook(template)
         try:
-            if SHEET_NAME not in wb.sheetnames:
-                raise ValueError(f"Template has no sheet {SHEET_NAME!r}")
+            emp = validate_template(wb)
             ws = wb[SHEET_NAME]
+            graph = wb[GRAPH_SHEET]
+            configurable = isinstance(graph["B2"].value, (int, float)) and ws["F267"].data_type == "f"
             # Keep raw values of excluded process/categorical records outside
             # the calculation input sheet; keep characteristic positions fixed.
             raw_sheet = None
@@ -370,13 +520,16 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                 for slot in range(FOLDER_COUNT * FILES_PER_FOLDER):
                     raw_sheet.cell(FIRST_ROW+slot, 1, slot+1)
             # Clear old data even when reusing a previously populated template.
-            # Preserve styles, labels, row 4 units, and the other sheets/formulas.
+            # Reset all characteristic-specific inputs, including units and EMP overrides.
+            # Preserve global constants, formatting, formulas and the target Cpk.
+            clear_rows = (*range(1, FIRST_ROW+FOLDER_COUNT*FILES_PER_FOLDER),
+                          *(EMP_INPUT_ROWS if emp else ()))
             for c in range(FIRST_COL, FIRST_COL+GROUP_SIZE):
-                for r in (1, 2, 3, *range(FIRST_ROW, FIRST_ROW+FOLDER_COUNT*FILES_PER_FOLDER)):
+                for r in clear_rows:
                     ws.cell(r,c).value = None
             for c, i in enumerate(range(start,end), FIRST_COL):
                 spec = specs[i]
-                for r, v in enumerate((records[i].name, spec.lsl, spec.usl), 1):
+                for r, v in enumerate((records[i].name, spec.lsl, spec.usl, units[i]), 1):
                     set_cell(ws, r, c, v)
                 if classifications[i] in ("process", "categorical"):
                     set_cell(raw_sheet, 2, c, records[i].name)
@@ -394,17 +547,37 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                 recap.cell(8 + offset, 13).value = (
                     start + offset + 1 if start + offset < end else None)
                 
-            if wb.calculation is not None:
-                wb.calculation.fullCalcOnLoad = True
-                wb.calculation.forceFullCalc = True
+            # Select the first complete numeric characteristic, or the first imported one.
+            candidates = [i for i in range(start, end)
+                          if classifications[i] not in ("process", "categorical")
+                          and all(isinstance(v, (int, float)) for v in values[i][:90])]
+            selected = candidates[0] if candidates else start
+            set_cell(graph, 3, 2, f"{selected-start+1:02d} | {records[selected].name}")
+            preview = any(classifications[i] in ("process", "categorical") or
+                          not all(isinstance(v, (int, float)) for v in values[i])
+                          for i in range(start, end))
+            configure_graph_print(graph, emp, configurable, preview)
+            clear_chart_caches(graph)
+            if wb.calculation is None:
+                wb.calculation = CalcProperties()
+            wb.calculation.calcMode = "auto"
+            wb.calculation.fullCalcOnLoad = True
+            wb.calculation.forceFullCalc = True
+            wb.calculation.calcOnSave = True
             output = root / report_filename(header.product_name, start+1, end)
-            wb.save(staging / output.name)
+            # Stage individual files in the output directory, not in a private
+            # temporary subdirectory (which can be inaccessible on SMB shares).
+            fd, temp_name = tempfile.mkstemp(prefix="rr_stage_", suffix=".xlsx", dir=root)
+            staged = Path(temp_name)
+            staged_files.append((staged, output))
+            os.close(fd)
+            wb.save(staged)
             outputs.append(output)
             log(f"Prepared: {output.name} ({end-start} characteristics)")
         finally:
             wb.close()
-    for output in outputs:
-        os.replace(staging / output.name, output)
+    for staged, output in staged_files:
+        os.replace(staged, output)
         print(f"Created: {output.name}")
     return outputs
 
@@ -414,7 +587,8 @@ def main(argv=None):
         raise RuntimeError("R&R dependencies could not be imported") from DEPENDENCY_ERROR
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--template", type=Path, default=TEMPLATE_FILE)
+    parser.add_argument("--template", type=Path, default=None,
+                        help="BASE workbook path (default: new configurable EMP EN, local then shared)")
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches input root, then script/EXE directory")
     parser.add_argument("--allow-incomplete", action="store_true",
                         help="Allow missing samples, leaving their fixed slots blank; preview only")
@@ -426,7 +600,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     DEBUG = not args.quiet
     root = args.root.resolve()
-    template = args.template.resolve()
+    template = (args.template if args.template is not None else default_template()).resolve()
     if not root.is_dir():
         raise FileNotFoundError(root)
     print("="*70 + "\nRR GENERATOR - ALL IN ONE\n" + "="*70)
@@ -441,12 +615,15 @@ def main(argv=None):
     log(f"FROZEN           = {getattr(sys, 'frozen', False)}")
     log(f"TEMPLATE         = {template}")
     log(f"EXPECTED SLOTS   = {FOLDER_COUNT} x {FILES_PER_FOLDER}")
+    print("Study mapping: folders 1-3=A, 4-6=B, 7-9=C; folder 10=extra readings.")
+    print("Files in every folder must sort into the same part order (1-10).")
     log(f"MODE             = {'CHECK' if args.check else 'GENERATE'}")
     if existing_reports(root):
         print("NOTICE: existing R&R reports may be from an earlier run; check completion and timestamps.")
     print(f"Searching numbered folders in: {root}")
     slots = discover(root, args.allow_incomplete)
     records, raw, values, specs, classifications = collect(slots, policy)
+    units = resolved_units(records, raw)
     write_audit(root, slots, records, specs)
     audit_rows = write_characteristic_audit(
         root, records, values, specs, classifications, slots,
@@ -490,9 +667,18 @@ def main(argv=None):
         print(f"WARNING: {non_numeric} text observations preserved; "
               "not valid for numerical Gage R&R.")
     write_intermediates(root, records, raw, specs)
-    with tempfile.TemporaryDirectory(prefix=".rr_stage_", dir=root) as tmp:
+    staged_files = []
+    try:
         outputs = generate_workbooks(root, template, records, values, specs,
-                                     classifications, Path(tmp), header)
+                                     classifications, staged_files, header, units=units)
+    finally:
+        for staged, _ in staged_files:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError as exc:
+                # Cleanup must not hide the original workbook error.
+                print(f"WARNING: could not remove temporary file {staged}: {exc}",
+                      file=sys.stderr)
     stale = existing_reports(root) - set(outputs)
     if stale:
         print("WARNING: older R&R workbooks remain in the directory: "
