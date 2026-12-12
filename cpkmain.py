@@ -34,7 +34,7 @@ else:
     ROOT = Path(__file__).resolve().parent
 
 BASE_CPK_FILE = Path(
-    r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\base_Cpk_configurable_target.xlsx"
+    r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\base_Cpk_configurable_target_EN.xlsx"
 )
 
 
