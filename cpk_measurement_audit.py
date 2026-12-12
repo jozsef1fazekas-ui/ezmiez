@@ -8,6 +8,7 @@ import os
 import sys
 import random
 import secrets
+import hashlib
 import statistics as st
 from collections import Counter
 from decimal import Decimal
@@ -56,7 +57,7 @@ def eligible_file(path):
     name = path.name.casefold()
     return (path.suffix.casefold() == ".xlsx"
             and not name.startswith("~$")
-            and "synthetic_test_only" not in name
+            and not any(x in name for x in ("synthetic_test_only", "synthetic test only", "synthetic-test-only"))
             and not path.is_symlink())
 
 
@@ -215,13 +216,16 @@ def add_override(ct,part,content):
     if not any(n.get("PartName")=="/"+part for n in ct):
         child(ct,_CT,"Override",{"PartName":"/"+part,"ContentType":content})
 
-def audit_xml(records, headers, seed):
+def audit_xml(records, headers, seed, lineage, source_digest):
     sheet=ET.Element(q(_X,"worksheet"),nsmap={None:_X})
     rows=[[BANNER],
           ["Generated inputs are simulations, not measured evidence. Original workbook is unchanged.",
-           f"Random seed: {seed}"],
-          ["Open in Excel for formula recalculation. CLI results are computed from rounded synthetic inputs."],
+           f"Random seed: {seed} | Source SHA-256: {source_digest}"],
+          ["Open in Excel for formula recalculation. CLI results are limited to audited metrics; not an approval. Original / simulated cell values are recorded below."],
           headers,*records]
+    summary_end=len(rows)
+    rows += [[], ["CELL-LEVEL TRACEABILITY — SYNTHETIC TEST ONLY"],
+             ["Worksheet", "Cell", "Original value", "Synthetic value", "Note"], *lineage]
     child(sheet,_X,"dimension",{"ref":f"A1:{get_column_letter(len(headers))}{len(rows)}"})
     views=child(sheet,_X,"sheetViews")
     view=child(views,_X,"sheetView",{"workbookViewId":"0","tabSelected":"1"})
@@ -244,9 +248,12 @@ def audit_xml(records, headers, seed):
                 t=child(child(c,_X,"is"),_X,"t")
                 t.set("{http://www.w3.org/XML/1998/namespace}space","preserve")
                 t.text=str(val)
-    child(sheet,_X,"autoFilter",{"ref":f"A4:{get_column_letter(len(headers))}{len(rows)}"})
+    child(sheet,_X,"autoFilter",{"ref":f"A4:{get_column_letter(len(headers))}{summary_end}"})
     merges=child(sheet,_X,"mergeCells",{"count":"1"})
     child(merges,_X,"mergeCell",{"ref":f"A1:{get_column_letter(len(headers))}1"})
+    child(sheet,_X,"pageMargins",{"left":"0.3","right":"0.3","top":"0.4","bottom":"0.4","header":"0.2","footer":"0.2"})
+    child(sheet,_X,"pageSetup",{"paperSize":"9","orientation":"landscape"})
+    synthetic_print_footer(sheet)
     return xml_bytes(sheet)
 
 def note_parts(z, parts, ct, sheet, sheetpart, notes):
@@ -356,12 +363,62 @@ def note_parts(z, parts, ct, sheet, sheetpart, notes):
     parts[vp]=ET.tostring(vml,encoding="UTF-8")
     parts[rp]=xml_bytes(rels)
 
+def synthetic_print_footer(sheet):
+    """Keep page geometry and existing page numbering; mark every printed page."""
+    hf=sheet.find(q(_X,"headerFooter"))
+    if hf is None:
+        hf=ET.Element(q(_X,"headerFooter"))
+        trailing={"rowBreaks","colBreaks","customProperties","cellWatches","ignoredErrors","smartTags","drawing","legacyDrawing","legacyDrawingHF","picture","oleObjects","controls","webPublishItems","tableParts","extLst"}
+        pos=next((i for i,e in enumerate(sheet) if ET.QName(e).localname in trailing),len(sheet))
+        sheet.insert(pos,hf)
+    for tag in ("oddFooter","evenFooter","firstFooter"):
+        footer=hf.find(q(_X,tag))
+        if tag=="evenFooter" and hf.get("differentOddEven") not in ("1","true") and footer is None:
+            continue
+        if tag=="firstFooter" and hf.get("differentFirst") not in ("1","true") and footer is None:
+            continue
+        if footer is None:
+            footer=ET.Element(q(_X,tag))
+            order=["oddHeader","oddFooter","evenHeader","evenFooter","firstHeader","firstFooter"]
+            pos=next((i for i,e in enumerate(hf) if ET.QName(e).localname in order and order.index(ET.QName(e).localname)>order.index(tag)),len(hf))
+            hf.insert(pos,footer)
+        old=footer.text or ""
+        # Put a short warning in the center section, preserving existing sections.
+        warning='&8&K9C0006SYNTHETIC TEST ONLY / SZINTETIKUS TESZT'
+        import re
+        center=re.search(r"(?<!&)&C",old)
+        if center:
+            end=re.search(r"(?<!&)&[LR]",old[center.end():])
+            i=center.end()+end.start() if end else len(old)
+            footer.text=old[:i]+"  |  "+warning+old[i:]
+        else:
+            footer.text=old+"&C"+warning
+
+
+def clear_reference_caches(original, parts):
+    ns="http://schemas.openxmlformats.org/drawingml/2006/chart"
+    for name in original.namelist():
+        if not (name.startswith("xl/charts/") and name.endswith(".xml")):
+            continue
+        tree=ET.fromstring(original.read(name)); changed=False
+        for tag,cache in (("numRef","numCache"),("strRef","strCache"),("multiLvlStrRef","multiLvlStrCache")):
+            for ref in tree.iter(q(ns,tag)):
+                c=ref.find(q(ns,cache))
+                if ref.find(q(ns,"f")) is not None and c is not None:
+                    ref.remove(c); changed=True
+        if changed: parts[name]=xml_bytes(tree)
+
+
 def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source):
     title="SYNTHETIC TEST AUDIT"
     if title in wb.sheetnames:
         raise ValueError("Input already appears to be a synthetic test workbook.")
     updates=getattr(measurement_sheet,"_synthetic_updates",{})
     notes=getattr(measurement_sheet,"_synthetic_notes",{})
+    lineage=[]
+    source_digest=hashlib.sha256(source.read_bytes()).hexdigest()
+    if source_digest != getattr(wb, "_audit_source_digest", source_digest):
+        raise RuntimeError("Source workbook changed while being audited; no copy generated.")
     with zipfile.ZipFile(source) as original:
         names=set(original.namelist())
         if any(n.startswith("_xmlsignatures/") for n in names):
@@ -381,7 +438,8 @@ def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source):
             if part not in names or not part.startswith("xl/worksheets/"):
                 continue
             sheet=ET.fromstring(original.read(part))
-            changed=False
+            changed=True
+            synthetic_print_footer(sheet)
             for view in sheet.findall(f"{q(_X,'sheetViews')}/{q(_X,'sheetView')}"):
                 if view.get("tabSelected")=="1":
                     view.set("tabSelected","0"); changed=True
@@ -394,6 +452,7 @@ def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source):
                     v=c.find(q(_X,"v"))
                     if v is None:
                         raise ValueError(f"Missing original numeric value in {ref}")
+                    lineage.append([measurement_sheet.title,ref,float(v.text),value,notes.get(ref, "")])
                     v.text=format(value,".16g")
                 note_parts(original,parts,ct,sheet,part,notes)
                 changed=True
@@ -406,6 +465,8 @@ def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source):
                             c.remove(v); changed=True
             if changed:
                 parts[part]=xml_bytes(sheet)
+        if updates:
+            clear_reference_caches(original,parts)
         idx=1
         while f"xl/worksheets/syntheticAudit{idx}.xml" in names:
             idx+=1
@@ -414,16 +475,23 @@ def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source):
         sheetid=max(int(sh.get("sheetId")) for sh in sheets)+1
         child(sheets,_X,"sheet",{"name":title,"sheetId":str(sheetid),q(_R,"id"):rid})
         views=book.find(q(_X,"bookViews"))
-        if views is not None:
-            for v in views.findall(q(_X,"workbookView")):
-                v.set("activeTab",str(len(sheets)-1))
+        if views is None:
+            views=ET.Element(q(_X,"bookViews"))
+            book.insert(book.index(sheets),views)
+        if not views.findall(q(_X,"workbookView")):
+            child(views,_X,"workbookView")
+        for v in views.findall(q(_X,"workbookView")):
+            v.set("activeTab",str(len(sheets)-1))
         calc=book.find(q(_X,"calcPr"))
         if calc is None:
             calc=ET.Element(q(_X,"calcPr"))
-            book.insert(book.index(sheets)+1,calc)
+            # calcPr follows definedNames / externalReferences in workbook schema.
+            trailing={"oleSize","customWorkbookViews","pivotCaches","smartTagPr","smartTagTypes","webPublishing","fileRecoveryPr","webPublishObjects","extLst"}
+            pos=next((i for i,e in enumerate(book) if ET.QName(e).localname in trailing),len(book))
+            book.insert(pos,calc)
         calc.set("calcMode","auto");calc.set("fullCalcOnLoad","1");calc.set("forceFullCalc","1")
         add_override(ct,auditpart,"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
-        parts[auditpart]=audit_xml(records,headers,seed)
+        parts[auditpart]=audit_xml(records,headers,seed,lineage,source_digest)
         parts[wpart]=xml_bytes(book)
         parts[wrp]=xml_bytes(rels)
         parts["[Content_Types].xml"]=xml_bytes(ct)
@@ -547,11 +615,11 @@ def bounds_from_formula(formula,row):
 
 def main():
     parser=args_for(__doc__)
-    parser.add_argument("--threshold",type=float,default=1.67)
-    parser.add_argument("--default-target",type=float,default=1.69)
+    parser.add_argument("--threshold",type=float,default=None,help="Override workbook Cpk target; otherwise use B8 or 1.67")
+    parser.add_argument("--default-target",type=float,default=None)
     parser.add_argument("--sheet")
     args=parser.parse_args()
-    if not all(math.isfinite(x) and x>0 for x in (args.threshold,args.default_target)):
+    if not all(x is None or (math.isfinite(x) and x>0) for x in (args.threshold,args.default_target)):
         parser.error("Threshold and default target must be positive finite values.")
     return run_batch(args)
 
@@ -560,19 +628,28 @@ def process_report(args, source, dest):
     seed=args.seed if args.seed is not None else secrets.randbits(64)
     rng=random.Random(seed)
     print(f"Synthetic simulation seed: {seed}")
+    source_digest=hashlib.sha256(source.read_bytes()).hexdigest()
     wb=load_workbook(source)
+    wb._audit_source_digest=source_digest
     if "SYNTHETIC TEST AUDIT" in wb.sheetnames:
         wb.close()
         raise ValueError("Input is already a synthetic test workbook.")
     raw=load_workbook(source,read_only=True,data_only=True)
-    candidates=[s for s in wb if [s.cell(4,c).value for c in (13,14,15)]==["Parameter","LSL","USL"]]
+    candidates=[s for s in wb if "CpkSource" in s.tables and s.tables["CpkSource"].ref=="M1:N2" and [s.cell(4,c).value for c in (13,14,15)] in (["Parameter","LSL","USL"],["Jellemző","LSL","USL"])]
     if args.sheet:
         candidates=[s for s in candidates if s.title==args.sheet]
     if len(candidates)!=1:
         raise SystemExit("Could not uniquely identify Cpk worksheet. Use --sheet.")
     ws=candidates[0]
+    graph=wb["Characteristic chart"] if "Characteristic chart" in wb.sheetnames else None
+    configurable=graph is not None and graph["D8"].data_type=="f" and graph["B8"].value is not None
+    workbook_target=number(graph["B8"].value) if configurable else 1.67
+    if workbook_target is None or workbook_target<=0:
+        raise ValueError("Invalid workbook target at Characteristic chart!B8")
+    threshold=args.threshold if args.threshold is not None else workbook_target
+    default_target=args.default_target if args.default_target is not None else threshold+0.02
     records=[]; jobs=[]
-    print(f"\n{source.name} | Cpk non-conformity: < {args.threshold:g}")
+    print(f"\n{source.name} | Cpk non-conformity: < {threshold:g}")
     print("SYNTHETIC TEST ONLY. Targets are minimum Cpk values; skip preserves original data.")
     for row,cells in enumerate(raw[ws.title].iter_rows(min_row=5,max_col=max(15,raw[ws.title].max_column or ws.max_column),values_only=True),5):
         name=cells[12]
@@ -586,10 +663,15 @@ def process_report(args, source, dest):
             continue
         indices=[c for c in range(start,min(end,len(cells))+1) if number(cells[c-1]) is not None]
         vals=[number(cells[c-1]) for c in indices]
+        if (end>ws.max_column or len(indices)!=end-start+1 or
+                ws.cell(row,2).data_type!="f" or
+                any(ws.cell(row,c).data_type=="f" for c in indices)):
+            records.append([str(name),row,f"{get_column_letter(start)}{row}:{get_column_letter(end)}{row}",None,None,None,"NOT_EVALUABLE","Incomplete, nonnumeric, formula input or capability suppressed by builder."])
+            continue
         original=capability(vals,lo,hi)
         span=f"{get_column_letter(start)}{row}:{get_column_letter(end)}{row}"
         rec=[str(name),row,span,original,None,None,
-             "NOT_EVALUABLE" if original is None else "PASS" if original>=args.threshold else "PENDING",""]
+             "NOT_EVALUABLE" if original is None else "PASS" if original>=threshold else "PENDING",f"Audit threshold={threshold:g}; workbook target={workbook_target:g}"]
         records.append(rec)
         if rec[6]=="PENDING":
             jobs.append((rec,indices,vals,lo,hi))
@@ -600,9 +682,9 @@ def process_report(args, source, dest):
         digits=resolution(vals)
         print(f"\n[{i}/{len(jobs)}] {name} | row {row} | {span} | Cpk={original:.6g} | n={len(vals)} | decimals={digits}")
         while True:
-            target=ask_target("Minimum Cpk target",args.default_target,0,float("inf"),
+            target=ask_target("Minimum Cpk target",default_target,0,float("inf"),
                               lambda x: "Cpk target is below 1.33." if x<1.33 else
-                              f"Target is below the audit limit {args.threshold:g}." if x<args.threshold else "")
+                              f"Target is below the audit limit {threshold:g}." if x<threshold else "")
             if target is None:
                 rec[6]="SKIPPED"
                 break
@@ -616,7 +698,7 @@ def process_report(args, source, dest):
             for c,value in zip(indices,generated):
                 mark(ws.cell(row,c),value,f"Target Cpk >= {target:g}; original numeric slot.")
             mark_name(ws.cell(row,13))
-            rec[4:]=[target,achieved,"SYNTHETIC_VALIDATED",precision_note([ws.cell(row,c) for c in indices],digits)+"; minimum target met"]
+            rec[4:]=[target,achieved,"SYNTHETIC_VALIDATED",precision_note([ws.cell(row,c) for c in indices],digits)+f"; minimum target met; audit threshold={threshold:g}; workbook target={workbook_target:g}"]
             if achieved>target+0.03:
                 print("Note: rounded sample exceeds the preferred target band; minimum still met.")
             print(f"Validated synthetic Cpk: {achieved:.6g} | target margin: +{achieved-target:.6g}")
