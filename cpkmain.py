@@ -8,6 +8,10 @@ DEPENDENCY_ERROR = None
 try:
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
+    from openpyxl.workbook.properties import CalcProperties
+    from openpyxl.formatting.rule import FormulaRule
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.worksheet.page import PageMargins
     from tolerance_policy import (Spec, calculate_spec, scalar, MISSING, resolve_policy,
                                   write_limit_audit, check_review)
 except ImportError as exc:
@@ -30,7 +34,7 @@ else:
     ROOT = Path(__file__).resolve().parent
 
 BASE_CPK_FILE = Path(
-    r"\\nas1\minbizt4\!Felhasználók\Fazekas\base_cpk.xlsx"
+    r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\base_Cpk_configurable_target.xlsx"
 )
 
 
@@ -39,6 +43,18 @@ BASE_CPK_FILE = Path(
 # ==========================================================
 
 DEBUG = True
+MAX_SAMPLES = 200
+MAX_CHARACTERISTICS = 996
+CHART_SHEET = "Characteristic chart"
+
+
+def default_template():
+    # Prefer the Hungarian deployment template beside the script/executable.
+    for name in ("base_Cpk_configurable_target_HU.xlsx", "base_Cpk_configurable_target.xlsx"):
+        candidate = ROOT / name
+        if candidate.is_file():
+            return candidate
+    return BASE_CPK_FILE
 
 
 def log(msg):
@@ -76,7 +92,55 @@ def report_names(product_designation):
     return f"Cpk_{filename_product}.xlsx", sheet_name
 
 
+def select_report_worksheet(wb):
+    """Find the source sheet by its table, regardless of the active Excel tab."""
+    matches = [ws for ws in wb.worksheets if "CpkSource" in ws.tables]
+    if len(matches) != 1:
+        raise ValueError(
+            f"Expected exactly one worksheet containing table CpkSource; "
+            f"found {len(matches)}. Available sheets: {wb.sheetnames!r}"
+        )
+    ws = matches[0]
+    if ws.tables["CpkSource"].ref != "M1:N2":
+        raise ValueError("CpkSource table must occupy M1:N2 in the report template")
+    expected_labels = {
+        "A2": ("Product number / Designation of the product:", "Termékszám / termék megnevezése:"),
+        "A3": ("Identification number of the measuring equipment:", "Mérőeszköz azonosítója:"),
+        "H3": ("Date :", "Dátum:"),
+        "M4": ("Parameter", "Jellemző"), "N4": ("LSL",), "O4": ("USL",),
+    }
+    for address, expected in expected_labels.items():
+        actual = ws[address].value
+        if not isinstance(actual, str) or actual.strip() not in expected:
+            raise ValueError(
+                f"Unexpected report template layout in {ws.title!r}: "
+                f"{address} expected {expected!r}, found {actual!r}"
+            )
+    for address in ("C2", "C3", "I3"):
+        for merged in ws.merged_cells.ranges:
+            if address in merged and address != merged.start_cell.coordinate:
+                raise ValueError(
+                    f"Report header {ws.title!r}!{address} is not the writable "
+                    f"anchor of merged range {merged}"
+                )
+    if CHART_SHEET not in wb.sheetnames:
+        raise ValueError(f"Missing chart sheet {CHART_SHEET!r}")
+    graph = wb[CHART_SHEET]
+    if not graph._charts or not any(str(v.sqref) == "B3" for v in graph.data_validations.dataValidation):
+        raise ValueError("Missing characteristic chart or B3 dropdown")
+    if [c.name for c in ws.tables["CpkSource"].tableColumns] != ["Product ID", "Worksheet name"]:
+        raise ValueError("CpkSource internal column names must remain unchanged")
+    log(f"Active template sheet: {wb.active.title!r}")
+    log(f"Selected report sheet: {ws.title!r} (CpkSource)")
+    return ws
+
+
 def populate_report_header(ws, product_designation, equipment_id, sheet_name):
+    # The chart resolves its source by product ID or the report worksheet name.
+    # Reject a collision rather than accidentally pointing the chart at itself.
+    if any(other is not ws and other.title.casefold() == sheet_name.casefold()
+           for other in ws.parent.worksheets):
+        raise ValueError(f"Product worksheet name {sheet_name!r} conflicts with an existing template tab")
     ws.title = sheet_name
     # The template's merged header cells are anchored at C2, C3 and I3.
     ws["C2"] = product_designation
@@ -85,6 +149,9 @@ def populate_report_header(ws, product_designation, equipment_id, sheet_name):
     ws["C3"].data_type = "s"
     ws["I3"] = date.today()
     ws["I3"].number_format = "yyyy-mm-dd"
+    # Avoid CELL("filename") depending on a previous save or unsaved workbook.
+    ws["N2"] = sheet_name
+    ws["N2"].data_type = "s"
 
 
 # A single numeric measurement, optionally followed by a unit.
@@ -98,7 +165,7 @@ def read_dcl(file):
     records = []
     with file.open("r", encoding="utf-8-sig", newline="") as fin:
         reader = csv.reader(fin, skipinitialspace=True, strict=True)
-        if next(reader, None) is None:
+        if not any(next(reader, [])):
             raise ValueError(f"Empty DCL: {file.name}")
         for fields in reader:
             parts = [x.strip() for x in fields]
@@ -265,6 +332,66 @@ def write_formulas(ws, r, last_col, suppress_capability=False):
         ws.cell(r, c).value = formula
 
 
+
+def configure_report(wb, ws, limits_data, merged_data, excluded_rows, last_row):
+    """Refresh dropdown, bind chart to generated tab, and configure A4 output."""
+    graph = wb[CHART_SHEET]
+    graph["B4"] = '=IFERROR(INDEX(CpkSource[Worksheet name],1)&"","")'
+    # Number each entry so duplicate names and wildcard characters are unambiguous.
+    for r in range(5, 1001):
+        graph[f"AA{r}"] = (f'=IFERROR(IF(INDIRECT($Q$4&"M"&ROW())="","",'
+                              f'TEXT(ROW()-4,"0000")&" | "&INDIRECT($Q$4&"M"&ROW())),"")')
+    graph["Q3"] = ('=IFERROR(IF(AND($B$3<>"",VALUE(LEFT($B$3,4))>=1,'
+                   'VALUE(LEFT($B$3,4))<=996,$B$3=INDEX($AA$5:$AA$1000,'
+                   'VALUE(LEFT($B$3,4)))),VALUE(LEFT($B$3,4))+4,""),"")')
+    selected = next((i for i, row in enumerate(merged_data) if i not in excluded_rows
+                     and sum(isinstance(x, (int,float)) for x in row) >= 2), None)
+    if selected is None:
+        selected = next((i for i in range(len(limits_data)) if i not in excluded_rows), None)
+    graph["B3"] = None if selected is None else f"{selected+1:04d} | {limits_data[selected][0]}"
+    if selected is not None:
+        graph["B3"].data_type = "s"
+    # Invalidate old plot caches; Excel regenerates them from the unchanged references.
+    for chart in graph._charts:
+        for series in chart.series:
+            for source in (series.val, series.cat, series.xVal, series.yVal):
+                if source is not None:
+                    for refname, cachename in (("numRef", "numCache"), ("strRef", "strCache"), ("multiLvlStrRef", "multiLvlStrCache")):
+                        ref = getattr(source, refname, None)
+                        if ref is not None:
+                            setattr(ref, cachename, None)
+    # Match the report warning threshold to the configurable target when present.
+    # INDIRECT is used because Excel conditional-format expressions cannot directly
+    # reference another worksheet in older Excel versions.
+    configurable = graph["B8"].value is not None and graph["D8"].data_type == "f"
+    threshold = 'INDIRECT("\'Characteristic chart\'!$B$8")' if configurable else '1.67'
+    key = "B5:B1000"
+    try:
+        del ws.conditional_formatting[key]
+    except KeyError:
+        pass
+    ws.conditional_formatting.add(key, FormulaRule(
+        formula=[f'AND(ISNUMBER(B5),ISNUMBER({threshold}),{threshold}>0,B5<{threshold})'],
+        fill=PatternFill("solid", fgColor="FFC7CE"), font=Font(color="9C0006")))
+    for sheet, area, height in ((graph, "A1:L31", 1), (ws, f"A1:L{last_row}", 0)):
+        sheet.print_area = area
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+        sheet.page_setup.orientation = sheet.ORIENTATION_LANDSCAPE
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = height
+        sheet.page_setup.scale = None
+        sheet.page_margins = PageMargins(left=.25, right=.25, top=.35, bottom=.35, header=.15, footer=.15)
+        sheet.print_options.horizontalCentered = True
+        sheet.print_options.gridLines = False
+    ws.print_title_rows = "1:4"
+    if wb.calculation is None:
+        wb.calculation = CalcProperties()
+    wb.calculation.calcMode = "auto"
+    wb.calculation.fullCalcOnLoad = True
+    wb.calculation.forceFullCalc = True
+
+
 # ==========================================================
 # MAIN
 # ==========================================================
@@ -274,7 +401,7 @@ def main(argv=None):
         raise RuntimeError("Cpk dependencies could not be imported") from DEPENDENCY_ERROR
     parser = argparse.ArgumentParser(description="DCL to Cpk builder; processes the root and all subfolders independently")
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--template", type=Path, default=BASE_CPK_FILE)
+    parser.add_argument("--template", type=Path, default=default_template())
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches each folder, then scan root, then script/EXE directory")
     review_options = parser.add_mutually_exclusive_group()
     review_options.add_argument("--accept-inferred", action="store_true",
@@ -465,8 +592,7 @@ def generate_folder(args, root, scan_root):
         modes[mode] += 1
         limits_data.append((what, nominal, lcl, ucl, calc_lcl, calc_ucl))
         if (SPLIT_COORDINATE_PATTERN.search(what)
-                and calc_lcl is None and calc_ucl is None
-                and extract_numeric(nominal) is None):
+                and calc_lcl is None and calc_ucl is None):
             coordinate_rows.add(idx)
         if RAW_COORDINATE_PATTERN.search(what) and any("_" in v for v in values):
             unsplit += 1
@@ -522,27 +648,45 @@ def generate_folder(args, root, scan_root):
     if not base_cpk_file.exists():
         raise FileNotFoundError(f"Template not found:\n{base_cpk_file}")
     wb = load_workbook(base_cpk_file)
-    ws = wb.active
+    ws = select_report_worksheet(wb)
     populate_report_header(ws, product_designation, equipment_id, sheet_name)
     start_row = 5
     last_row = start_row + len(limits_data) - 1
     last_col_no = 16 + amount_of_dcl
     last_col = get_column_letter(last_col_no)
 
-    if last_row > ws.max_row or last_col_no > ws.max_column:
-        raise ValueError(
-            f"Template is too small for {len(limits_data)} test rows "
-            f"and {amount_of_dcl} samples."
-        )
+    if len(limits_data) > MAX_CHARACTERISTICS or amount_of_dcl > MAX_SAMPLES:
+        wb.close()
+        raise ValueError(f"Template supports at most {MAX_CHARACTERISTICS} characteristics "
+                         f"and {MAX_SAMPLES} samples; got {len(limits_data)} and {amount_of_dcl}.")
+    # Explicit fixed capacities are required: sparsely saved templates may not
+    # expose the complete preallocated range in openpyxl's max_row/max_column.
+    max_row = max(ws.max_row, 1000)
+    max_col = max(ws.max_column, 16+MAX_SAMPLES)
     # Clear old input values only, retaining template formatting,
     # headers and column P. This also allows a previously filled
     # workbook to serve as a test template without stale measurements.
     for row in ws.iter_rows(min_row=start_row, min_col=13,
-                            max_row=ws.max_row, max_col=ws.max_column):
+                            max_row=max_row, max_col=max_col):
         for cell in row:
             if cell.column != 16 and cell.value is not None:
                 cell.value = None
 
+    incomplete_rows = {i for i, row in enumerate(merged_data)
+                       if any(not isinstance(value, (int, float)) for value in row)}
+    with (root / "cpk_characteristic_audit.csv").open("w", encoding="utf-8-sig", newline="") as fout:
+        writer = csv.writer(fout)
+        writer.writerow(["index", "characteristic", "numeric_count", "missing_or_text_count", "status"])
+        for i, row in enumerate(merged_data):
+            numeric = sum(isinstance(x, (int,float)) for x in row)
+            status = ("EXCLUDED_NONMEASUREMENT" if i in coordinate_rows | process_rows | categorical_rows else
+                      "ZERO_WIDTH" if i in zero_width_rows else
+                      "INCOMPLETE_OR_NONNUMERIC" if i in incomplete_rows else
+                      "INSUFFICIENT_OR_CONSTANT" if numeric < 2 or len(set(row)) == 1 else
+                      "NO_NUMERIC_SPEC" if specs[i].lsl is None and specs[i].usl is None else "NUMERIC_CANDIDATE")
+            writer.writerow([i+1, limits_data[i][0], numeric, len(row)-numeric, status])
+    if incomplete_rows:
+        print(f"WARNING: {len(incomplete_rows)} characteristic(s) contain text or missing data; capability suppressed for these rows.")
     for r, (limit_row, measurements) in enumerate(
             zip(limits_data, merged_data), start=start_row):
         what, _, _, _, calc_lcl, calc_ucl = limit_row
@@ -565,11 +709,11 @@ def generate_folder(args, root, scan_root):
             write_coordinate_formulas(ws, r)
         else:
             write_formulas(ws, r, last_col,
-                           suppress_capability=(r - start_row in zero_width_rows))
+                           suppress_capability=(r - start_row in zero_width_rows | incomplete_rows))
 
     # Guard unused analysis rows without changing the sheet layout.
     # Do not calculate capability for rows with no test name.
-    for r in range(last_row + 1, ws.max_row + 1):
+    for r in range(last_row + 1, max_row + 1):
         # A previously filled template can contain literal stale analysis values.
         # Clear these as well as input values; preserve the template's styles.
         for c in range(1, 13):
@@ -586,18 +730,28 @@ def generate_folder(args, root, scan_root):
         writer = csv.writer(fout, delimiter=";", lineterminator="\n")
         writer.writerows(merged_raw)
 
-    if wb.calculation is not None:
-        wb.calculation.fullCalcOnLoad = True
-        wb.calculation.forceFullCalc = True
+    configure_report(wb, ws, limits_data, merged_data,
+                     coordinate_rows | process_rows | categorical_rows | incomplete_rows, last_row)
     # Do not destroy an existing report if saving the new workbook fails.
-    fd, temp_name = tempfile.mkstemp(prefix=".cpk_", suffix=".xlsx", dir=root)
-    os.close(fd)
+    # Stage a regular file in the output directory, not a dot-prefixed
+    # file or a temporary subdirectory (which may be restricted on SMB).
+    temp_name = None
     try:
+        fd, temp_name = tempfile.mkstemp(prefix="cpk_stage_", suffix=".xlsx", dir=root)
+        os.close(fd)
         wb.save(temp_name)
         os.replace(temp_name, output_cpk_file)
     finally:
-        wb.close()
-        Path(temp_name).unlink(missing_ok=True)
+        try:
+            wb.close()
+        finally:
+            if temp_name is not None:
+                try:
+                    Path(temp_name).unlink(missing_ok=True)
+                except OSError as exc:
+                    # Do not let a cleanup failure obscure the save/replace error.
+                    print(f"WARNING: could not remove temporary file {temp_name}: {exc}",
+                          file=sys.stderr)
     print(f"Created: {limits_file.name}")
     print(f"Created: {merged_file.name}")
     print(f"Created: {output_cpk_file.name}")
