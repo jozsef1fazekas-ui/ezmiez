@@ -28,8 +28,10 @@ except ImportError as exc:
 
 ROOT = (Path(sys.executable) if getattr(sys, "frozen", False)
         else Path(__file__)).resolve().parent
-DEFAULT_TEMPLATE_NAME = "base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx"
-SHARED_TEMPLATE_DIR = Path(r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr")
+
+DEFAULT_TEMPLATE_NAME = "base_RR_6sigma_MSA4_A4_EMP_EN.xlsx"
+
+SHARED_TEMPLATE_DIR = Path(r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used")
 
 TEMPLATE_FILE = ROOT / DEFAULT_TEMPLATE_NAME
 
