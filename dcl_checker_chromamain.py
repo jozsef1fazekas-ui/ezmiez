@@ -32,7 +32,7 @@ AUDIT_HEADER = ("file", "line", "characteristic", "measured", "x", "y",
                 "action", "reason", "raw_nominal", "raw_lcl", "raw_ucl")
 SUMMARY_HEADER = ("file", "records_before", "combined_pairs",
                   "already_split_axes", "unknown_numeric_pairs",
-                  "warnings", "errors", "records_proposed", "action")
+                  "warnings", "errors", "records_proposed", "action", "normalized_axes")
 
 
 def log(message):
@@ -67,6 +67,7 @@ class Inspection:
     records: int = 0
     pairs: int = 0
     axes: int = 0
+    normalized: int = 0
     unknown: int = 0
     warnings: int = 0
     errors: int = 0
@@ -142,6 +143,15 @@ def inspect_file(path):
             if not all(missing_spec(v, nominal=j==0) for j,v in enumerate(specs)):
                 result.note(line_no, name, measured, "WARNING",
                             "Existing axis specifications preserved unchanged", specs=specs)
+            elif any(v != "-" for v in specs):
+                # Same established placeholder convention as for an unsplit
+                # pair. Avoid NOM_NOM + -1/-1 becoming a false zero-width spec.
+                line=lines[line_no-1]
+                eol=line[len(line.rstrip("\r\n")):]
+                out[line_no-1]=f"{status}, {name}, {measured}, -, -, -{eol}"
+                result.normalized += 1
+                result.note(line_no,name,measured,"NORMALIZE",
+                            "Existing optical placeholders normalized to '-'",specs=specs)
             continue
         if not COORDINATE.search(name):
             if "_" in measured:
@@ -257,29 +267,30 @@ def main(argv=None):
             result = inspect_file(path)
         except Exception as exc:
             audit.append((relative, "", "", "", "", "", "ERROR", str(exc), "", "", ""))
-            summary.append((relative, "", "", "", "", 0, 1, "", "ERROR"))
+            summary.append((relative, "", "", "", "", 0, 1, "", "ERROR", 0))
             totals["errors"] += 1
             print(f"ERROR: {relative}: {exc}")
             continue
         backup = path.with_name(path.name+".bak")
-        if not args.check and args.backup and result.pairs and os.path.lexists(backup):
+        changed=result.proposed!=result.original
+        if not args.check and args.backup and changed and os.path.lexists(backup):
             result.note("", "", "", "ERROR", f"Backup already exists: {backup}")
         totals.update(records=result.records, pairs=result.pairs, axes=result.axes,
                       unknown=result.unknown, warnings=result.warnings, errors=result.errors,
-                      affected=int(bool(result.pairs)))
+                      affected=int(changed), normalized=result.normalized)
         folders[str(path.parent.relative_to(base))].update(
             files=1, records=result.records, pairs=result.pairs, axes=result.axes,
-            affected=int(bool(result.pairs)), errors=result.errors)
+            affected=int(changed), errors=result.errors)
         audit.extend((relative, *row) for row in result.audit)
-        action = "ERROR" if result.errors else "TO_SPLIT" if result.pairs else "UNCHANGED"
+        action = "ERROR" if result.errors else "TO_SPLIT" if result.pairs else "TO_NORMALIZE" if changed else "UNCHANGED"
         summary.append((relative, result.records, result.pairs, result.axes, result.unknown,
-                        result.warnings, result.errors, result.records+result.pairs, action))
+                        result.warnings, result.errors, result.records+result.pairs, action, result.normalized))
         log(f"{relative}: {result.records} records | {result.pairs} pairs | "
             f"{result.axes} existing axes | {result.warnings} warnings | {result.errors} errors")
         for row in result.audit:
             if row[5] in ("ERROR", "WARNING"):
                 print(f"{row[5]}: {relative}:{row[0]} {row[1]}: {row[6]}")
-        if result.pairs:
+        if changed:
             pending.append((path, result))
     write_csv(base/"dcl_audit.csv", AUDIT_HEADER, audit)
     write_csv(base/"dcl_chroma_summary.csv", SUMMARY_HEADER, summary)
@@ -289,6 +300,7 @@ def main(argv=None):
     print(f"Records before          : {totals['records']}")
     print(f"Combined pairs to split : {totals['pairs']}")
     print(f"Existing split axes     : {totals['axes']}")
+    print(f"Existing axes to normalize: {totals['normalized']}")
     print(f"Proposed records after  : {totals['records']+totals['pairs']}")
     print(f"Files requiring changes : {totals['affected']}")
     print(f"Unknown numeric pairs   : {totals['unknown']}")
