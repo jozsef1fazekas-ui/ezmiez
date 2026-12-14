@@ -1,70 +1,94 @@
-# Cpk és Gage R&R
+# Ezmiez – Cpk és Gage R&R
 
-DCL mérési naplók előkészítése, Excel-riportok készítése és külön megjelölt szintetikus tesztmásolatok létrehozása.
+DCL mérési naplók előkészítése, folyamatképességi és mérőrendszer-vizsgálati Excel-riportok előállítása, valamint elkülönített tesztelés.
 
-A `cpkmain.py` azt vizsgálja, hogyan fér el a folyamat a tűréshatárok között. Az `rrmain.py` azt ellenőrzi, hogy a mérőrendszer mennyire megbízható, és meg tudja-e különböztetni a darabokat. A mérések helyes sorrendjét és az előírt tűréseket nekünk kell biztosítani.
+## Dokumentáció
 
-| Leírás | Mire való? |
+| Útmutató | Tartalom |
 | --- | --- |
-| [Cpk – 101](README_CPK.md) | Folyamatképesség, határértékek, Tracey-export, DCL-előkészítés, Cpk audit. |
-| [Gage R&R – 101](README_RANDR.md) | Mérőrendszer-vizsgálat, körönkénti DCL-rendezés, 5,15σ / 6σ, EMP, R&R audit. |
-| [Rövidítések és jelölések – EN/HU](ABBREVIATIONS.md) | Angol és magyar szakkifejezések, a képletek jelölései. |
-| [Excel-sablonok – melyik mire való?](templates/README.md) | A riportgenerálás alapfájljai; a kiválasztott sablont `--template` kapcsolóval add meg. |
+| [Cpk – 101](README_CPK.md) | Mintavétel, adatimport, képességmutatók, grafikonok, tűrések, audit. |
+| [Gage R&R – 101](README_RANDR.md) | Mérési terv, körönkénti rendezés, dinamikus egyfájlos riport, MSA4, legacy és EMP. |
+| [Excel-sablonok](README_TEMPLATES.md) | A `templates.zip` kibontása, sablonválasztás és Excel-ellenőrzés. |
+| [Rövidítések – EN/HU](ABBREVIATIONS.md) | Jelölések és szakkifejezések. |
 
-## Melyik vizsgálatra van szükség?
+## Két vizsgálat, két külön bemenet
 
-| Kérdés | Eszköz |
-| --- | --- |
-| A termelési folyamat szórása és átlaga elfér a tűrésben? | Cpk/Ppk |
-| Ugyanazt a darabot újramérve ugyanazt kapjuk? Különböző darabokat megkülönböztetünk? | Gage R&R |
-| Hol lehet a mérési eljárás gyenge pontja? | EMP |
+| | Cpk/Ppk | Gage R&R |
+| --- | --- | --- |
+| Cél | A gyártási folyamat átlaga és változékonysága a specifikációhoz képest | A mérésből és a darabok különbségéből eredő variáció elkülönítése |
+| Adatgyűjtés | Reprezentatív, önálló gyártási minták | Ugyanazon tíz darab ismételt mérései, meghatározott operátori sorrendben |
+| Kimenet | DCL-mappánként egy Excel | Rev. 4 esetén vizsgálatonként egy Excel |
 
-A két vizsgálat nem helyettesíti egymást. Ha a mérőrendszer nem tudja megkülönböztetni a darabokat, a számított Cpk-értékben sem bízhatunk feltétel nélkül.
+> [!IMPORTANT]
+> Ne használd ugyanazt az ismételt mérési DCL-készletet gyártási Cpk-vizsgálatnak. Egyetlen darab újramérései nem reprezentálják a darabok közötti gyártási változékonyságot; az eredmény túl kedvező lehet. A program nem ellenőrzi automatikusan a két adatállomány elkülönítését. A Cpk rekurzívan keres, ezért az R&R adatokat a Cpk gyökérmappáján kívül tárold.
 
 ## Telepítés
 
-Python 3.9 vagy újabb, az adott Python-verzióval kompatibilis csomagverziókkal:
+Python 3.9 vagy újabb és a Python-verzióval kompatibilis függőségek szükségesek.
 
 ```powershell
-python -m pip install openpyxl lxml pandas
-# Csak Windows EXE készítéséhez:
+python -m pip install openpyxl pandas lxml
+# Ha Windows EXE is szükséges:
 python -m pip install pyinstaller
 ```
 
-A `tolerance_policy.py` mindkét program közös modulja. A `tolerance_config.json` szerkeszthető, külső konfiguráció; tartsd a program/EXE mellett vagy add meg az útvonalát.
+A [templates.zip](templates.zip) archívumot bontsd ki. A programok nem olvasnak XLSX-et közvetlenül a ZIP-ből. A részletes lépéseket lásd az [Excel-sablonok](README_TEMPLATES.md) útmutatóban.
 
-## Programok és folyamat
-
-| Fájl | Feladat |
-| --- | --- |
-| [dcl_from_traceymain.py](dcl_from_traceymain.py) | Tracey XLSX → nyers DCL; nem számol tűrést. |
-| [batch_mod_dcls.py](batch_mod_dcls.py) | Ellenőrzött, opcionális szövegcsere, kötelező mentéssel. |
-| [dcl_checker_chromamain.py](dcl_checker_chromamain.py) | Optikai X/Y bontás és hiányzó optikai specifikációk jelölésének egységesítése. |
-| [dcl_groupper_for:randr.py](dcl_groupper_for%3Arandr.py) | R&R mérési körök kialakítása, az eredeti DCL-ek megőrzésével. Windowsra kettőspont nélküli néven mentsd. |
-| [cpkmain.py](cpkmain.py) | Mappánként önálló Cpk Excel. |
-| [rrmain.py](rrmain.py) | 10×10 bemeneti hely, 50 jellemző/munkafüzet. |
-| [cpk_measurement_audit.py](cpk_measurement_audit.py) | Cpk-ellenőrzés és külön szintetikus tesztmásolat. |
-| [rr_measurement_audit.py](rr_measurement_audit.py) | R&R-ellenőrzés és külön szintetikus tesztmásolat. |
-| [tolerance_policy.py](tolerance_policy.py), [tolerance_config.json](tolerance_config.json) | Közös abszolút/százalékos tűréslogika. |
+Ajánlott helyi kiosztás (a mérési adatok külön könyvtárban):
 
 ```text
-Tracey XLSX (ha szükséges) → DCL
-   → opcionális metaadat-javítás → optikai X/Y bontás
-   ├─ Cpk: mappánként önálló mintasor → cpkmain.py → Cpk-riport
-   └─ R&R: 10 kör × 10 azonos sorrendű darab → rrmain.py → R&R-riport
-
-Riport → opcionális audit → elkülönített SYNTHETIC TEST ONLY másolat
+ezmiez/
+  cpkmain.py
+  rrmain.py
+  rr_layout.py
+  tolerance_policy.py
+  tolerance_config.json
+  dcl_groupper_for_randr.py   # helyi, Windows-kompatibilis név
+  ...
+  templates/                # kibontott XLSX-ek
+C:/Measurements/
+  CPK/                      # önálló gyártási minták
+  RR/raw/                   # ismételt mérések
+  RR/rr_rounds/             # rendezett R&R-körök
 ```
 
-> [!IMPORTANT]
-> A Cpk-program a megadott mappán kívül az összes almappában is keres DCL-eket. Ha ugyanott vannak az eredeti fájlok és az R&R számára rendezett másolatok, mindkettőből külön riportot készíthet. Érdemes a két vizsgálat fájljait külön mappában tartani. Az `rrmain.py`-nak a `rr_rounds` mappát add meg.
+A tárolóban a rendező [kettőspontos fájlnévvel](dcl_groupper_for%3Arandr.py) is elérhető. Windows alatt mentsd kettőspont nélkül; szükség esetén a fájlt külön töltsd le ahelyett, hogy a teljes ZIP-et változtatás nélkül bontanád ki.
 
-## Sablonválasztás, nyomtatás
+## Programok
 
-Mindkét vizsgálathoz van 6σ és állítható cél-Cpk-s sablon, magyar (HU) és angol (EN) változatban. A `rrmain.py` alapból az angol 6σ EMP sablont keresi, a `cpkmain.py` először a magyar, állítható cél-Cpk-s sablont. A pontos fájlnevek a részletes leírásokban találhatók. A munkalapok és belső táblák nevét ne változtasd meg. A célsáv nem statisztikai szabályozási határ. A Cpk grafikonja A4-es fekvő, az R&R `GRAPHIQUES MSA` lapja A4-es álló nyomtatásra van beállítva. Nyomtatás előtt ellenőrizd az Excel eredményeit és a nyomtatási képet.
+| Fájl | Feladat | Indítás |
+| --- | --- | --- |
+| [dcl_from_traceymain.py](dcl_from_traceymain.py) | Tracey XLSX átalakítása DCL-be, ha szükséges | Külön |
+| [batch_mod_dcls.py](batch_mod_dcls.py) | Engedélyezett metaadat-javítás, előellenőrzéssel és mentéssel | Opcionális |
+| [dcl_checker_chromamain.py](dcl_checker_chromamain.py) | Optikai X/Y bontás, hiányjelzők kezelése | Szükség szerint |
+| [dcl_groupper_for:randr.py](dcl_groupper_for%3Arandr.py) | R&R mérési körök kialakítása | R&R előtt, ha a fájlok nincsenek rendezve |
+| [cpkmain.py](cpkmain.py) | Cpk-riport mappánként | Külön |
+| [rrmain.py](rrmain.py) | Rev. 4: egy R&R-riport, változó jellemzőszámmal | Külön |
+| [rr_layout.py](rr_layout.py) | R&R munkafüzet méretezése és hivatkozásainak kiterjesztése | Automatikus import; nem önálló program |
+| [tolerance_policy.py](tolerance_policy.py) | Mindkét builder közös specifikációkezelése | Automatikus import |
+| [tolerance_config.json](tolerance_config.json) | Jóváhagyott tűrésértelmezés konfigurációja | Külső adatfájl |
+| [cpk_measurement_audit.py](cpk_measurement_audit.py), [rr_measurement_audit.py](rr_measurement_audit.py) | Riportellenőrzés és külön megjelölt tesztmásolat | Opcionális |
 
-## Szintetikus tesztek
+A [mailmain.py](mailmain.py) külön Windows/Office-automatizálás; nem része a mérési láncnak.
 
-A két auditprogram külön, `_SYNTHETIC_TEST_ONLY` jelölésű Excel-fájlt készít, benne `SYNTHETIC TEST AUDIT` munkalappal. Az eredeti riportot nem írja felül. A másolatban megmaradnak a munkalapok, képletek, grafikonok és nyomtatási beállítások. Az új auditlapon visszakereshetők a módosított értékek. A nyomtatott oldalakra tesztfigyelmeztetés kerül. A szimulált adatok nem valódi mérések, nem használhatók termékfelszabadításhoz. A Tracey-exportáló a megjelölt tesztmásolatokat elutasítja.
+## Gyors indítás
 
-A [mailmain.py](mailmain.py) külön, Windows/Office-alapú derogációs értesítő; nem része a Cpk/R&R feldolgozási láncnak. A fenti telepítés nem konfigurálja vagy indítja el az értesítőt.
+A példákat a programok könyvtárából futtasd, a ténylegesen kibontott sablon elérési útjával:
+
+```powershell
+python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_configurable_target_HU.xlsx
+python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --check --no-pause
+python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --template .\templates\base_RR_6sigma_MSA4_A4_EMP_EN.xlsx
+```
+
+A Rev. 4 R&R-ben az 50 jellemző a sablon eredeti mintakiosztása, nem riportkorlát. A `rr_layout.py` a referencia-DCL rekordjainak számához igazítja az öt munkalapot. A mérési terv továbbra is 90 R&R + 10 kiegészítő hely; a legacy számítások megmaradnak.
+
+## Éles használat előtti ellenőrzés
+
+A Python az adatokat és képleteket írja, nem helyettesíti az Excel számítási motorját. Megnyitás után ellenőrizd az újraszámolt eredményeket, a határértékeket, a kiválasztott jellemzőt, a nyomtatási képet és a CSV auditokat. A `sample dcl.dcl` egyetlen szerkezeti példa, nem teljes statisztikai vizsgálat.
+
+Az auditprogramok tesztmásolatai külön `_SYNTHETIC_TEST_ONLY` jelölést kapnak. Csak elkülönített szoftvertesztben használhatók, nem mérési bizonyítékként, termékfelszabadításhoz vagy éles importforrásként.
+
+## Verzióellenőrzés
+
+A dokumentáció a 2026-12-14-én elérhető forrásokra épül. A dinamikus R&R forrásváltozatban a `rrmain.py` fejlécében `revision 4` szerepel, és importálja az `rr_layout.py` modult. Korábbi, szintén `main` alatt elérhető nézet 50-es darabolást mutatott. A Cpk ellenőrizhető forrása még nullára korlátozza a negatív Cpk-t, és nem keres automatikusan a `templates/` almappában. A távoli ZIP bináris tartalma nem volt megnyitható az ellenőrzés során; a sablonnevek a korábban átadott csomagból származnak. A [sablonútmutató](README_TEMPLATES.md#verzióegyezés) tartalmazza a telepítés előtti ellenőrzéseket. Ez dokumentációfrissítés, nem új futtatási vagy Excel-validálási tanúsítvány.
