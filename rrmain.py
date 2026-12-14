@@ -1,4 +1,4 @@
-"""All-in-one DCL -> Gage R&R builder, revision 3 (Python 3.9+, openpyxl).
+"""All-in-one DCL -> Gage R&R builder, revision 4 — dynamic characteristics (Python 3.9+, openpyxl).
 
 Run from any working directory. Input folders 1..10 (or 01..10) are next to the script
 (or executable), unless --root is supplied. Run --help for options.
@@ -17,6 +17,7 @@ import re
 DEPENDENCY_ERROR = None
 try:
     from openpyxl import load_workbook
+    from rr_layout import SEED_CHARACTERISTICS, check_count, resize_workbook
     from openpyxl.workbook.properties import CalcProperties
     from openpyxl.worksheet.page import PageMargins
     from openpyxl.worksheet.pagebreak import RowBreak, ColBreak
@@ -43,9 +44,11 @@ EMP_INPUT_ROWS = (288, 320, 324)
 
 def default_template():
     """Prefer the new local template, then its shared copy; never silently use an old base."""
-    return TEMPLATE_FILE if TEMPLATE_FILE.is_file() else SHARED_TEMPLATE_DIR / DEFAULT_TEMPLATE_NAME
+    for candidate in (TEMPLATE_FILE, ROOT / "templates" / DEFAULT_TEMPLATE_NAME):
+        if candidate.is_file():
+            return candidate
+    return SHARED_TEMPLATE_DIR / DEFAULT_TEMPLATE_NAME
 
-GROUP_SIZE = 50                       # characteristics per workbook
 FOLDER_COUNT = 10
 FILES_PER_FOLDER = 10                 # 10 ordered parts per trial block; 10th block is extra
 FIRST_COL = 6                         # F
@@ -203,25 +206,21 @@ def prompt_report_header():
     )
 
 
-def report_filename(product_name, first, last):
-    # The characteristic range remains in the filename because each workbook
-    # holds at most 50 characteristics. Limit Windows filename component length.
+def report_filename(product_name):
     if product_name is None:
-        # --check has no report header; this is a pattern, not an actual file.
-        return f"RR_<product>_{first}_{last}.xlsx"
+        return "RR_<product>.xlsx"
     safe = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", product_name)
-    suffix = f"_{first}_{last}.xlsx"
-    available = 255 - len("RR_" + suffix)
+    available = 255 - len("RR_.xlsx")
     safe = (safe.encode("utf-16-le")[:available * 2]
             .decode("utf-16-le", errors="ignore").rstrip(" .")) or "Product"
-    return f"RR_{safe}{suffix}"
+    return f"RR_{safe}.xlsx"
 
 
 def existing_reports(root):
-    # Recognize both the previous and the new naming convention.
     return {p for p in root.iterdir() if p.is_file() and
-            re.fullmatch(r"(?:generated__rr_\d+_\d+|RR_.+_\d+_\d+)\.xlsx",
-                         p.name, re.IGNORECASE)}
+            re.fullmatch(r"(?:generated__rr_\d+_\d+|RR_.+)\.xlsx",
+                         p.name, re.IGNORECASE)
+            and not p.name.casefold().startswith("rr_stage_")}
 
 
 def populate_report_header(recap, header):
@@ -336,11 +335,10 @@ def write_characteristic_audit(root, records, values, specs, classifications, sl
             status = "NUMERIC_WITHOUT_TWO_SIDED_TOLERANCE"
         else:
             status = "NUMERIC_CANDIDATE"
-        start = i // GROUP_SIZE * GROUP_SIZE
         rows.append([i+1, rec.name, kind, status, numeric, missing, text,
                      len(slots)-len(present), spec.lsl, spec.usl,
-                     report_filename(product_name, start+1, min(start+GROUP_SIZE,len(records))),
-                     FIRST_COL+i%GROUP_SIZE])
+                     report_filename(product_name),
+                     FIRST_COL+i])
     write_table(root/"rr_characteristic_audit.csv", [
         ["index", "characteristic", "classification", "import_status",
          "numeric_observations", "missing_observations", "text_observations",
@@ -386,14 +384,14 @@ def validate_template(wb):
         raise ValueError(f"Template missing worksheets: {sorted(missing)}")
     ws = wb[SHEET_NAME]
     if any(ws.cell(r, c).data_type != "f" for r in (111, 112, 127, 129, 138)
-           for c in (FIRST_COL, FIRST_COL+GROUP_SIZE-1)):
+           for c in (FIRST_COL, FIRST_COL+SEED_CHARACTERISTICS-1)):
         raise ValueError("Unrecognized BASE calculation layout; expected 50 characteristics in F:BC")
     emp = ws["F290"].data_type == "f"
     if emp:
         if ws["BC290"].data_type != "f" or "F288" not in str(ws["F116"].value):
             raise ValueError("Unrecognized EMP layout; cannot safely reset optional inputs")
         if any(ws.cell(r, c).data_type == "f" for r in EMP_INPUT_ROWS
-               for c in range(FIRST_COL, FIRST_COL+GROUP_SIZE)):
+               for c in range(FIRST_COL, FIRST_COL+SEED_CHARACTERISTICS)):
             raise ValueError("EMP optional input rows contain formulas; use an unmodified BASE template")
     elif ws["D281"].value is not None:
         raise ValueError("Unknown EMP settings layout; use one of the supported BASE templates")
@@ -449,7 +447,7 @@ def configure_graph_print(graph, emp, configurable, has_preview_columns):
             merge_print_note(graph, row, graph.cell(row, 1).value, 30 if row == 231 else 23)
         notes = "\n".join(str(graph.cell(r, 1).value) for r in (266, 267, 268))
         merge_print_note(graph, 261, notes, 58)
-        graph["C232"] = f'="{label}"&$B$7' 
+        graph["C232"] = f'="{label}"&$B$7'
         graph["C232"].alignment = Alignment(wrap_text=True, vertical="center")
         graph.row_dimensions[232].height = 30
         # Use the chart page's otherwise empty header/footer rows. Chart anchors
@@ -501,83 +499,89 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
         raise ValueError("Characteristic data arrays have different lengths")
     if any(len(row) != FOLDER_COUNT*FILES_PER_FOLDER for row in values):
         raise ValueError("Each characteristic must have exactly 100 fixed measurement slots")
-    for start in range(0, len(records), GROUP_SIZE):
-        end = min(start + GROUP_SIZE, len(records))
-        wb = load_workbook(template)
-        try:
-            emp = validate_template(wb)
-            ws = wb[SHEET_NAME]
-            graph = wb[GRAPH_SHEET]
-            configurable = isinstance(graph["B2"].value, (int, float)) and ws["F267"].data_type == "f"
-            # Keep raw values of excluded process/categorical records outside
-            # the calculation input sheet; keep characteristic positions fixed.
-            raw_sheet = None
-            title = "RR NONMEASUREMENT"
-            if title in wb.sheetnames:
-                raise ValueError(f"Template already contains reserved sheet {title!r}; use clean base_rr.xlsx")
-            if any(k in ("process", "categorical") for k in classifications[start:end]):
-                raw_sheet = wb.create_sheet(title)
-                raw_sheet.cell(1, 1, "Excluded from numeric R&R; same row/column positions as input.")
-                raw_sheet.cell(4, 1, "Repeat slot")
-                for slot in range(FOLDER_COUNT * FILES_PER_FOLDER):
-                    raw_sheet.cell(FIRST_ROW+slot, 1, slot+1)
-            # Clear old data even when reusing a previously populated template.
-            # Reset all characteristic-specific inputs, including units and EMP overrides.
-            # Preserve global constants, formatting, formulas and the target Cpk.
-            clear_rows = (*range(1, FIRST_ROW+FOLDER_COUNT*FILES_PER_FOLDER),
-                          *(EMP_INPUT_ROWS if emp else ()))
-            for c in range(FIRST_COL, FIRST_COL+GROUP_SIZE):
-                for r in clear_rows:
-                    ws.cell(r,c).value = None
-            for c, i in enumerate(range(start,end), FIRST_COL):
-                spec = specs[i]
-                for r, v in enumerate((records[i].name, spec.lsl, spec.usl, units[i]), 1):
+    check_count(len(records))
+    start, end = 0, len(records)
+    wb = load_workbook(template)
+    try:
+        emp = validate_template(wb)
+        resize_workbook(wb, end)
+        ws = wb[SHEET_NAME]
+        graph = wb[GRAPH_SHEET]
+        configurable = isinstance(graph["B2"].value, (int, float)) and ws["F267"].data_type == "f"
+        # Keep raw values of excluded process/categorical records outside
+        # the calculation input sheet; keep characteristic positions fixed.
+        raw_sheet = None
+        title = "RR NONMEASUREMENT"
+        if title in wb.sheetnames:
+            raise ValueError(f"Template already contains reserved sheet {title!r}; use clean base_rr.xlsx")
+        if any(k in ("process", "categorical") for k in classifications[start:end]):
+            raw_sheet = wb.create_sheet(title)
+            raw_sheet.cell(1, 1, "Excluded from numeric R&R; same row/column positions as input.")
+            raw_sheet.cell(4, 1, "Repeat slot")
+            for slot in range(FOLDER_COUNT * FILES_PER_FOLDER):
+                raw_sheet.cell(FIRST_ROW+slot, 1, slot+1)
+        # Clear old data even when reusing a previously populated template.
+        # Reset all characteristic-specific inputs, including units and EMP overrides.
+        # Preserve global constants, formatting, formulas and the target Cpk.
+        clear_rows = (*range(1, FIRST_ROW+FOLDER_COUNT*FILES_PER_FOLDER),
+                      *(EMP_INPUT_ROWS if emp else ()))
+        for c in range(FIRST_COL, FIRST_COL+end):
+            for r in clear_rows:
+                ws.cell(r,c).value = None
+        for c, i in enumerate(range(start,end), FIRST_COL):
+            spec = specs[i]
+            for r, v in enumerate((records[i].name, spec.lsl, spec.usl, units[i]), 1):
+                set_cell(ws, r, c, v)
+            if classifications[i] in ("process", "categorical"):
+                set_cell(raw_sheet, 2, c, records[i].name)
+                set_cell(raw_sheet, 3, c, classifications[i])
+                for r, v in enumerate(values[i], FIRST_ROW):
+                    set_cell(raw_sheet, r, c, v)
+            else:
+                for r, v in enumerate(values[i], FIRST_ROW):
                     set_cell(ws, r, c, v)
-                if classifications[i] in ("process", "categorical"):
-                    set_cell(raw_sheet, 2, c, records[i].name)
-                    set_cell(raw_sheet, 3, c, classifications[i])
-                    for r, v in enumerate(values[i], FIRST_ROW):
-                        set_cell(raw_sheet, r, c, v)
-                else:
-                    for r, v in enumerate(values[i], FIRST_ROW):
-                        set_cell(ws, r, c, v)
-                        
-            # Number recap rows to match the generated workbook filename.
-            recap = wb[RECAP_SHEET]
-            populate_report_header(recap, header)
-            for offset in range(GROUP_SIZE):
-                recap.cell(8 + offset, 13).value = (
-                    start + offset + 1 if start + offset < end else None)
-                
-            # Select the first complete numeric characteristic, or the first imported one.
-            candidates = [i for i in range(start, end)
-                          if classifications[i] not in ("process", "categorical")
-                          and all(isinstance(v, (int, float)) for v in values[i][:90])]
-            selected = candidates[0] if candidates else start
-            set_cell(graph, 3, 2, f"{selected-start+1:02d} | {records[selected].name}")
-            preview = any(classifications[i] in ("process", "categorical") or
-                          not all(isinstance(v, (int, float)) for v in values[i])
-                          for i in range(start, end))
-            configure_graph_print(graph, emp, configurable, preview)
-            clear_chart_caches(graph)
-            if wb.calculation is None:
-                wb.calculation = CalcProperties()
-            wb.calculation.calcMode = "auto"
-            wb.calculation.fullCalcOnLoad = True
-            wb.calculation.forceFullCalc = True
-            wb.calculation.calcOnSave = True
-            output = root / report_filename(header.product_name, start+1, end)
-            # Stage individual files in the output directory, not in a private
-            # temporary subdirectory (which can be inaccessible on SMB shares).
-            fd, temp_name = tempfile.mkstemp(prefix="rr_stage_", suffix=".xlsx", dir=root)
-            staged = Path(temp_name)
-            staged_files.append((staged, output))
-            os.close(fd)
-            wb.save(staged)
-            outputs.append(output)
-            log(f"Prepared: {output.name} ({end-start} characteristics)")
-        finally:
-            wb.close()
+
+        # Number recap rows by global characteristic position.
+        recap = wb[RECAP_SHEET]
+        populate_report_header(recap, header)
+        for offset in range(end):
+            recap.cell(8 + offset, 13).value = (
+                start + offset + 1 if start + offset < end else None)
+
+        # Select the first complete numeric characteristic, or the first imported one.
+        candidates = [i for i in range(start, end)
+                      if classifications[i] not in ("process", "categorical")
+                      and all(isinstance(v, (int, float)) for v in values[i][:90])]
+        selected = candidates[0] if candidates else start
+        set_cell(graph, 3, 2, f"{selected-start+1:02d} | {records[selected].name}")
+        # Generated report names occupy contiguous positions. Exclude unused trailing slots.
+        for validation in graph.data_validations.dataValidation:
+            if str(validation.sqref) == "B3" and validation.type == "list":
+                validation.formula1 = f"$R$5:$R${4 + end - start}"
+
+        preview = any(classifications[i] in ("process", "categorical") or
+                      not all(isinstance(v, (int, float)) for v in values[i])
+                      for i in range(start, end))
+        configure_graph_print(graph, emp, configurable, preview)
+        clear_chart_caches(graph)
+        if wb.calculation is None:
+            wb.calculation = CalcProperties()
+        wb.calculation.calcMode = "auto"
+        wb.calculation.fullCalcOnLoad = True
+        wb.calculation.forceFullCalc = True
+        wb.calculation.calcOnSave = True
+        output = root / report_filename(header.product_name)
+        # Stage individual files in the output directory, not in a private
+        # temporary subdirectory (which can be inaccessible on SMB shares).
+        fd, temp_name = tempfile.mkstemp(prefix="rr_stage_", suffix=".xlsx", dir=root)
+        staged = Path(temp_name)
+        staged_files.append((staged, output))
+        os.close(fd)
+        wb.save(staged)
+        outputs.append(output)
+        log(f"Prepared: {output.name} ({end-start} characteristics)")
+    finally:
+        wb.close()
     for staged, output in staged_files:
         os.replace(staged, output)
         print(f"Created: {output.name}")
@@ -590,7 +594,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--template", type=Path, default=None,
-                        help="BASE workbook path (default: new configurable EMP EN, local then shared)")
+                        help="BASE workbook path (default: 6sigma MSA4 EMP EN, local/templates then shared)")
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches input root, then script/EXE directory")
     parser.add_argument("--allow-incomplete", action="store_true",
                         help="Allow missing samples, leaving their fixed slots blank; preview only")
@@ -625,6 +629,7 @@ def main(argv=None):
     print(f"Searching numbered folders in: {root}")
     slots = discover(root, args.allow_incomplete)
     records, raw, values, specs, classifications = collect(slots, policy)
+    check_count(len(records))
     units = resolved_units(records, raw)
     write_audit(root, slots, records, specs)
     audit_rows = write_characteristic_audit(
@@ -655,14 +660,12 @@ def main(argv=None):
         return []
     if not template.is_file():
         raise FileNotFoundError(f"Template not found: {template}")
-    planned = [root / report_filename(header.product_name, start+1,
-                                      min(start+GROUP_SIZE,len(records)))
-               for start in range(0,len(records),GROUP_SIZE)]
+    planned = [root / report_filename(header.product_name)]
     if template in [path.resolve() for path in planned]:
         raise ValueError("The template is also an output filename. Copy it to "
                          "base_rr.xlsx or select a separate template path.")
     if count != len(slots):
-        print("WARNING: incomplete study; generated workbooks are import previews only.")
+        print("WARNING: incomplete study; generated workbook is an import preview only.")
     non_numeric = sum(x is not None and not isinstance(x,(int,float))
                       for row in values for x in row)
     if non_numeric:
