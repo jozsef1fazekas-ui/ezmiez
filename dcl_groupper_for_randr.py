@@ -1,4 +1,4 @@
-"""DCL-fájlok termékenkénti csoportosítása Windows alatt."""
+"""DCL grouper – R&R körmappák, interaktív fájlnév-időbélyeg választással."""
 from pathlib import Path
 from datetime import datetime
 from collections import defaultdict
@@ -108,29 +108,52 @@ def header_id(path):
         return None
 
 
-def choose_time_key(files):
-    # Egy futáson belül mindig egyetlen dátumforrást használunk.
-    try:
-        embedded = {path: measurement_time(path) for path in files}
-    except (OSError, ValueError):
-        embedded = None
-    default = "3" if embedded is not None else "1"
+def filename_time(path):
+    """Original measurement timestamp in ID__YYYY-MM-DD_HH-MM-SS.fraction.dcl."""
+    match = TRACE_STEM.fullmatch(path.stem)
+    if not match:
+        raise ValueError(f"Nincs teljes fájlnév-időbélyeg: {path.name}")
+    stamp, fraction = match.group("date").split(".")
+    # Validate calendar/time fields and keep all nine fractional digits.
+    datetime.strptime(stamp, "%Y-%m-%d_%H-%M-%S")
+    return stamp + "." + fraction.ljust(9, "0")
+
+
+def time_keys():
+    return {"header": measurement_time, "mtime": lambda p: p.stat().st_mtime_ns,
+            "creation": creation_time, "filename": filename_time}
+
+
+def choose_time_source(files):
+    # Offer filename time only when EVERY file has a valid full timestamp.
+    available = {}
+    for source in ("header", "filename"):
+        try:
+            available[source] = bool(files) and all(
+                time_keys()[source](p) is not None for p in files)
+        except (OSError, ValueError):
+            available[source] = False
+    default = "4" if available["filename"] else "3" if available["header"] else "1"
     print("\nDátumforrás (elsődleges rendezési kulcs):")
     print("   1 - Windows létrehozási idő")
     print("   2 - Fájl módosítási idő (ZIP-ből kibontva is hasznos)")
-    if embedded is not None:
-        print("   3 - DCL-fejléc mérési idő (ajánlott, kibontástól független)")
-    else:
-        print("   A DCL-fejléc dátuma nem minden fájlban felismerhető.")
+    print("   3 - DCL-fejléc mérési idő" + ("" if available["header"] else " (nem elérhető minden fájlnál)"))
+    print("   4 - Fájlnév mérési idő (ID__ÉÉÉÉ-HH-NN_óó-pp-mm.törtmásodperc.dcl)"
+          + (" [ajánlott Excel exporthoz]" if available["filename"] else " (nem elérhető minden fájlnál)"))
+    options = {"1": "creation", "2": "mtime"}
+    if available["header"]:
+        options["3"] = "header"
+    if available["filename"]:
+        options["4"] = "filename"
     while True:
         answer = input(f"Válassz dátumforrást [Enter = {default}]: ").strip() or default
-        if answer == "1":
-            return creation_time
-        if answer == "2":
-            return lambda path: path.stat().st_mtime_ns
-        if answer == "3" and embedded is not None:
-            return embedded.__getitem__
-        print("Hibás választás.")
+        if answer in options:
+            return options[answer]
+        print("Hibás vagy nem elérhető választás.")
+
+
+def choose_time_key(files):
+    return time_keys()[choose_time_source(files)]
 
 
 def product_count(files):
@@ -338,27 +361,92 @@ def show_plan(plan, groups):
         print(f"      Utolsó: {paths[-1].name}")
 
 
-def rr_repetition_plan(root, files, time_key):
-    """Map ten physical part IDs to 10 rounds in a fixed filename order.
+def rr_groups(files, time_key):
+    groups = defaultdict(list)
+    for path in files:
+        base, _, _, explicit = filename_parts(path)
+        actual = header_id(path)
+        if actual is not None and actual.casefold() != base.casefold():
+            raise ValueError(f"Eltérő fájlnév/fejléc ID: {path.name} ({actual})")
+        groups[base.casefold()].append(path)
+    return {base: chronological_order(groups[base], time_key)
+            for base in sorted(groups, key=natural_key)}
 
-    Round 1..9 = A1,A2,A3,B1,B2,B3,C1,C2,C3; round 10 = extra.
-    Actual operator/repetition order must be confirmed from study records.
-    """
-    if len(files)!=100:
-        raise ValueError("R&R builderhez pontosan 100 DCL szükséges (10 termék × 10 kör).")
-    ordered=chronological_order(files,time_key)
-    groups=identify_groups(ordered)
-    if groups is None or len(groups)!=10:
-        raise ValueError("Nincs 10 igazolt termékazonosító-csoport; R&R sorrend nem következtethető ki.")
+
+def print_counts(groups):
+    print("\nMérések azonosítónként (elvárt: 10):")
+    for i, (base, paths) in enumerate(groups.items(), 1):
+        print(f"{i:2}. {base:24} {len(paths):3} ({len(paths)-10:+d})")
+
+
+def numbers(prompt, maximum, expected):
+    while True:
+        answer = input(prompt).strip()
+        if answer.casefold() in ("q", "quit"):
+            raise ValueError("Megszakítva; nincs másolás.")
+        try:
+            values = [int(x) for x in re.split(r"[,;\s]+", answer) if x]
+            if len(values) == expected and len(set(values)) == expected and all(1 <= x <= maximum for x in values):
+                return sorted(values)
+        except ValueError:
+            pass
+        print(f"Pontosan {expected} különböző sorszámot adj meg (1–{maximum}), vagy Q.")
+
+
+def print_runs(base, paths, time_key):
+    print(f"\nID: {base}")
+    for i, path in enumerate(paths, 1):
+        print(f" {i:2}. {path.name} | {time_key(path)}")
+
+
+def resolve_rounds(groups, time_key, interactive):
+    """Explicit exclusions and missing round positions; never manufacture readings."""
+    print_counts(groups)
+    irregular = len(groups) != 10 or any(len(g) != 10 for g in groups.values())
+    if len(groups) < 10:
+        raise ValueError("Kevesebb mint 10 fizikai termék; a kiválasztott vizsgálati tervhez 10 szükséges.")
+    if irregular and not interactive:
+        raise ValueError("Eltérő darabszám. Interaktív feloldás: --check --resolve (előnézet), vagy normál futtatás.")
+    selected = list(groups)
+    excluded = []
+    if len(selected) > 10:
+        removed = numbers(f"Kizárandó {len(selected)-10} termék sorszáma (nem törlés; Q = kilépés): ", len(selected), len(selected)-10)
+        rejected = {selected[i-1] for i in removed}
+        for base in rejected:
+            excluded.extend((path, base, "PART_EXCLUDED_BY_USER") for path in groups[base])
+        selected = [base for base in selected if base not in rejected]
+    assignments = {}
+    for base in selected:
+        paths = groups[base]
+        if len(paths) > 10:
+            print_runs(base, paths, time_key)
+            removed = numbers(f"Kizárandó {len(paths)-10} mérés sorszáma (Q = kilépés): ", len(paths), len(paths)-10)
+            excluded.extend((path, base, "EXTRA_RUN_EXCLUDED_BY_USER") for i,path in enumerate(paths,1) if i in removed)
+            paths = [path for i,path in enumerate(paths,1) if i not in removed]
+        keys = [time_key(path) for path in paths]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f"Azonos mérési idő: {base}; válassz pontosabb időforrást.")
+        missing = []
+        if len(paths) < 10:
+            print_runs(base, paths, time_key)
+            print("1–3=A1–A3, 4–6=B1–B3, 7–9=C1–C3, 10=EXTRA.")
+            print("A hiány helye nem következtethető ki a darabszámból. Ellenőrizd a tényleges mérési sorrendet.")
+            missing = numbers(f"Melyik {10-len(paths)} kör hiányzik? (1–10, Q = kilépés): ",10,10-len(paths))
+        # All surviving runs keep chronological order; holes are explicit.
+        iterator = iter(paths)
+        assignments[base] = {r: None if r in missing else next(iterator) for r in range(1,11)}
+    return selected, assignments, excluded
+
+
+def rr_repetition_plan(root, files, time_key, interactive=False):
+    groups = rr_groups(files, time_key)
+    selected, assignments, excluded = resolve_rounds(groups, time_key, interactive)
     plan=[]
-    for part,base in enumerate(sorted(groups,key=natural_key),1):
-        runs=chronological_order(groups[base],time_key)
-        keys=[time_key(p) for p in runs]
-        if len(set(keys))!=len(keys):
-            raise ValueError(f"Azonos mérési idő: {base}; a körök sorrendje nem igazolható.")
-        for repeat,path in enumerate(runs,1):
-            plan.append((path,root/str(repeat)/f"{part:02d}.dcl",base,repeat,part))
-    return sorted(plan,key=lambda x:(x[3],x[4]))
+    for repeat in range(1,11):
+        for part,base in enumerate(selected,1):
+            path = assignments[base][repeat]
+            plan.append((path, root/str(repeat)/f"{part:02d}.dcl", base, repeat, part))
+    return plan, excluded
 
 
 def rr_main(argv):
@@ -366,20 +454,20 @@ def rr_main(argv):
     p.add_argument("--rr-layout",action="store_true",help="R&R round layout (default)")
     p.add_argument("--root",type=Path,default=(Path(sys.executable) if getattr(sys,"frozen",False) else Path(__file__)).resolve().parent)
     p.add_argument("--output",type=Path)
-    p.add_argument("--time-source",choices=("auto","header","mtime","creation","filename"),default="auto")
+    p.add_argument("--time-source",choices=("auto","header","mtime","creation","filename"),default=None,
+                   help="Időforrás; argumentum nélkül interaktív választás (ellenőrzéskor auto).")
     p.add_argument("--check",action="store_true")
+    p.add_argument("--resolve",action="store_true",help="Darabszámeltérés interaktív kezelése --check módban is.")
     p.add_argument("--no-pause",action="store_true")
     a=p.parse_args(argv)
     source=a.root.resolve(); output=a.output.resolve() if a.output else source/"rr_rounds"
     if output==source or output.exists():
         raise ValueError("Új, még nem létező célmappa szükséges.")
     files=discover(source)
-    def filename_time(path):
-        m=TRACE_STEM.fullmatch(path.stem)
-        if not m: raise ValueError(f"Nincs teljes Tracey időbélyeg: {path.name}")
-        # Fixed 9-digit fraction preserves chronology even with ns precision.
-        stamp,frac=m.group("date").split(".")
-        return stamp+"."+frac.ljust(9,"0")
+    if not files:
+        raise ValueError("Nem található DCL-fájl a munkakönyvtárban.")
+    if a.time_source is None:
+        a.time_source = "auto" if a.check or a.no_pause else choose_time_source(files)
     if a.time_source=="auto":
         if files and all(TRACE_STEM.fullmatch(f.stem) for f in files):
             a.time_source="filename"
@@ -390,25 +478,41 @@ def rr_main(argv):
             except (OSError,ValueError):
                 raise ValueError("Nincs igazolt beágyazott mérési idő. Válassz explicit --time-source mtime vagy creation módot, és ellenőrizd a körök sorrendjét.")
     print(f"Dátumforrás: {a.time_source}")
-    key={"header":measurement_time,"mtime":lambda x:x.stat().st_mtime_ns,"creation":creation_time,"filename":filename_time}[a.time_source]
-    plan=rr_repetition_plan(output,files,key)
+    key=time_keys()[a.time_source]
+    interactive = a.resolve or (not a.check and not a.no_pause)
+    plan, excluded = rr_repetition_plan(output,files,key,interactive)
     print("R&R: 1–3=A, 4–6=B, 7–9=C; 10=extra. Fájlsorrend minden mappában: 01..10 azonos termékek.")
     for src,dst,base,repeat,part in plan:
-        print(f"{src.name} -> {dst.relative_to(output)} | ID={base}")
+        print(f"{src.name if src else 'HIÁNYZIK'} -> {dst.relative_to(output)} | ID={base}")
+    missing = [row for row in plan if row[0] is None]
+    included = len(plan)-len(missing)
+    primary_missing = sum(row[3] <= 9 for row in missing)
+    print(f"\nForrás: {len(files)} | kiválasztott: {included} | kizárt: {len(excluded)} | üres hely: {len(missing)}")
+    if missing:
+        print(f"FIGYELEM: {primary_missing} hiányzó MSA4 hely. Hiányos import csak ellenőrzésre, rrmain.py --allow-incomplete használatával.")
+    for path,base,reason in sorted(excluded,key=lambda row:row[0].name):
+        print(f"KIZÁRVA (eredeti megmarad): {path.name} | {reason}")
     if a.check: return 0
-    if input("Igazolt az operátor- és ismétlési sorrend? Másolás indulhat? [I/N]: ").strip().casefold() not in ("i","y","yes"): return 0
+    if input("Igazolt az ID, kizárás, hiány és operátor-/ismétlési sorrend? Másolás indulhat? [I/N]: ").strip().casefold() not in ("i","y","yes"): return 0
     output.mkdir(parents=True,exist_ok=False)
     try:
+        for repeat in range(1,11):
+            (output/str(repeat)).mkdir()
         for src,dst,base,repeat,part in plan:
-            dst.parent.mkdir(exist_ok=True)
+            if src is None:
+                continue
             with dst.open("xb") as out,src.open("rb") as inp: shutil.copyfileobj(inp,out)
         with (output/"rr_grouping_manifest.csv").open("x",encoding="utf-8-sig",newline="") as out:
-            writer=csv.writer(out);writer.writerow(["folder","part_slot","part_id","original_file","output_file","operator_round"])
+            writer=csv.writer(out);writer.writerow(["folder","part_slot","part_id","original_file","output_file","operator_round","status"])
             for src,dst,base,repeat,part in plan:
-                writer.writerow([repeat,part,base,src.name,str(dst.relative_to(output)),f"{chr(65+(repeat-1)//3)}{(repeat-1)%3+1}" if repeat<10 else "EXTRA"])
+                writer.writerow([repeat,part,base,src.name if src else "",dst.relative_to(output).as_posix(),f"{chr(65+(repeat-1)//3)}{(repeat-1)%3+1}" if repeat<10 else "EXTRA", "INCLUDED" if src else "MISSING"])
+        with (output/"rr_exclusions.csv").open("x",encoding="utf-8-sig",newline="") as out:
+            writer=csv.writer(out);writer.writerow(["part_id","original_file","reason"])
+            for src,base,reason in sorted(excluded,key=lambda row:row[0].name):
+                writer.writerow([base,src.name,reason])
     except BaseException:
         shutil.rmtree(output);raise
-    print(f"100 DCL másolva: {output}; eredeti fájlok érintetlenek.")
+    print(f"{included} DCL másolva: {output}; eredeti fájlok érintetlenek.")
     return 0
 
 
