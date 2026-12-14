@@ -1,4 +1,4 @@
-"""DCL grouper – R&R körmappák, interaktív fájlnév-időbélyeg választással."""
+"""DCL grouper – R&R körmappák, interaktív időrend és extra archívum."""
 from pathlib import Path
 from datetime import datetime
 from collections import defaultdict
@@ -400,7 +400,7 @@ def print_runs(base, paths, time_key):
 
 
 def resolve_rounds(groups, time_key, interactive):
-    """Explicit exclusions and missing round positions; never manufacture readings."""
+    """Select study parts/runs explicitly and keep all surplus files for archiving."""
     print_counts(groups)
     irregular = len(groups) != 10 or any(len(g) != 10 for g in groups.values())
     if len(groups) < 10:
@@ -408,20 +408,21 @@ def resolve_rounds(groups, time_key, interactive):
     if irregular and not interactive:
         raise ValueError("Eltérő darabszám. Interaktív feloldás: --check --resolve (előnézet), vagy normál futtatás.")
     selected = list(groups)
-    excluded = []
+    extras = []
     if len(selected) > 10:
-        removed = numbers(f"Kizárandó {len(selected)-10} termék sorszáma (nem törlés; Q = kilépés): ", len(selected), len(selected)-10)
-        rejected = {selected[i-1] for i in removed}
-        for base in rejected:
-            excluded.extend((path, base, "PART_EXCLUDED_BY_USER") for path in groups[base])
+        removed = numbers(f"Extra mappába kerülő {len(selected)-10} termék sorszáma (nem törlés; Q = kilépés): ", len(selected), len(selected)-10)
+        rejected = [selected[i-1] for i in removed]
+        for part, base in enumerate(rejected, MAX_PRODUCTS+1):
+            extras.extend((path, base, "PART_EXCLUDED_BY_USER", part) for path in groups[base])
         selected = [base for base in selected if base not in rejected]
     assignments = {}
-    for base in selected:
+    for part, base in enumerate(selected, 1):
+        print(f"\nR&R termékhely: {part} | ID: {base}")
         paths = groups[base]
         if len(paths) > 10:
             print_runs(base, paths, time_key)
-            removed = numbers(f"Kizárandó {len(paths)-10} mérés sorszáma (Q = kilépés): ", len(paths), len(paths)-10)
-            excluded.extend((path, base, "EXTRA_RUN_EXCLUDED_BY_USER") for i,path in enumerate(paths,1) if i in removed)
+            removed = numbers(f"Extra mappába kerülő {len(paths)-10} mérés sorszáma (Q = kilépés): ", len(paths), len(paths)-10)
+            extras.extend((path, base, "EXTRA_RUN_EXCLUDED_BY_USER", part) for i,path in enumerate(paths,1) if i in removed)
             paths = [path for i,path in enumerate(paths,1) if i not in removed]
         keys = [time_key(path) for path in paths]
         if len(set(keys)) != len(keys):
@@ -429,24 +430,26 @@ def resolve_rounds(groups, time_key, interactive):
         missing = []
         if len(paths) < 10:
             print_runs(base, paths, time_key)
-            print("1–3=A1–A3, 4–6=B1–B3, 7–9=C1–C3, 10=EXTRA.")
+            print("1–3=A1–A3, 4–6=B1–B3, 7–9=C1–C3, 10=kiegészítő mérési kör.")
             print("A hiány helye nem következtethető ki a darabszámból. Ellenőrizd a tényleges mérési sorrendet.")
             missing = numbers(f"Melyik {10-len(paths)} kör hiányzik? (1–10, Q = kilépés): ",10,10-len(paths))
         # All surviving runs keep chronological order; holes are explicit.
         iterator = iter(paths)
         assignments[base] = {r: None if r in missing else next(iterator) for r in range(1,11)}
-    return selected, assignments, excluded
+    return selected, assignments, extras
 
 
 def rr_repetition_plan(root, files, time_key, interactive=False):
     groups = rr_groups(files, time_key)
-    selected, assignments, excluded = resolve_rounds(groups, time_key, interactive)
+    selected, assignments, extras = resolve_rounds(groups, time_key, interactive)
     plan=[]
     for repeat in range(1,11):
         for part,base in enumerate(selected,1):
             path = assignments[base][repeat]
             plan.append((path, root/str(repeat)/f"{part:02d}.dcl", base, repeat, part))
-    return plan, excluded
+    extra_plan = [(path, root / "extra" / str(part) / path.name, base, reason, part)
+                  for path, base, reason, part in extras]
+    return plan, extra_plan
 
 
 def rr_main(argv):
@@ -480,39 +483,51 @@ def rr_main(argv):
     print(f"Dátumforrás: {a.time_source}")
     key=time_keys()[a.time_source]
     interactive = a.resolve or (not a.check and not a.no_pause)
-    plan, excluded = rr_repetition_plan(output,files,key,interactive)
-    print("R&R: 1–3=A, 4–6=B, 7–9=C; 10=extra. Fájlsorrend minden mappában: 01..10 azonos termékek.")
+    plan, extra_plan = rr_repetition_plan(output,files,key,interactive)
+    # Each source must appear exactly once in the study or the surplus archive.
+    planned_sources = [row[0] for row in plan if row[0] is not None] + [row[0] for row in extra_plan]
+    if len(planned_sources) != len(files) or set(planned_sources) != set(files):
+        raise ValueError("A terv nem tartalmaz minden forrásfájlt pontosan egyszer.")
+    targets = [row[1] for row in plan] + [row[1] for row in extra_plan]
+    if len({str(t).casefold() for t in targets}) != len(targets):
+        raise ValueError("Ismétlődő célfájlnév a tervben.")
+    print("R&R: 1–3=A, 4–6=B, 7–9=C; 10=kiegészítő mérési kör. Az extra/ mappa nem része a vizsgálatnak. Fájlsorrend minden mappában: 01..10 azonos termékek.")
     for src,dst,base,repeat,part in plan:
         print(f"{src.name if src else 'HIÁNYZIK'} -> {dst.relative_to(output)} | ID={base}")
     missing = [row for row in plan if row[0] is None]
     included = len(plan)-len(missing)
     primary_missing = sum(row[3] <= 9 for row in missing)
-    print(f"\nForrás: {len(files)} | kiválasztott: {included} | kizárt: {len(excluded)} | üres hely: {len(missing)}")
+    print(f"\nForrás: {len(files)} | kiválasztott: {included} | extra mappába: {len(extra_plan)} | üres hely: {len(missing)}")
     if missing:
         print(f"FIGYELEM: {primary_missing} hiányzó MSA4 hely. Hiányos import csak ellenőrzésre, rrmain.py --allow-incomplete használatával.")
-    for path,base,reason in sorted(excluded,key=lambda row:row[0].name):
-        print(f"KIZÁRVA (eredeti megmarad): {path.name} | {reason}")
+    for path,dst,base,reason,part in extra_plan:
+        print(f"EXTRA: {path.name} -> {dst.relative_to(output)} | ID={base} | {reason}")
     if a.check: return 0
     if input("Igazolt az ID, kizárás, hiány és operátor-/ismétlési sorrend? Másolás indulhat? [I/N]: ").strip().casefold() not in ("i","y","yes"): return 0
     output.mkdir(parents=True,exist_ok=False)
     try:
         for repeat in range(1,11):
             (output/str(repeat)).mkdir()
+        (output/"extra").mkdir()
+        for folder in {row[1].parent for row in extra_plan}:
+            folder.mkdir()
         for src,dst,base,repeat,part in plan:
             if src is None:
                 continue
+            with dst.open("xb") as out,src.open("rb") as inp: shutil.copyfileobj(inp,out)
+        for src,dst,base,reason,part in extra_plan:
             with dst.open("xb") as out,src.open("rb") as inp: shutil.copyfileobj(inp,out)
         with (output/"rr_grouping_manifest.csv").open("x",encoding="utf-8-sig",newline="") as out:
             writer=csv.writer(out);writer.writerow(["folder","part_slot","part_id","original_file","output_file","operator_round","status"])
             for src,dst,base,repeat,part in plan:
                 writer.writerow([repeat,part,base,src.name if src else "",dst.relative_to(output).as_posix(),f"{chr(65+(repeat-1)//3)}{(repeat-1)%3+1}" if repeat<10 else "EXTRA", "INCLUDED" if src else "MISSING"])
         with (output/"rr_exclusions.csv").open("x",encoding="utf-8-sig",newline="") as out:
-            writer=csv.writer(out);writer.writerow(["part_id","original_file","reason"])
-            for src,base,reason in sorted(excluded,key=lambda row:row[0].name):
-                writer.writerow([base,src.name,reason])
+            writer=csv.writer(out);writer.writerow(["part_id","original_file","reason","part_slot","output_file"])
+            for src,dst,base,reason,part in extra_plan:
+                writer.writerow([base,src.name,reason,part,dst.relative_to(output).as_posix()])
     except BaseException:
         shutil.rmtree(output);raise
-    print(f"{included} DCL másolva: {output}; eredeti fájlok érintetlenek.")
+    print(f"{included} R&R + {len(extra_plan)} extra DCL másolva: {output}; eredeti fájlok érintetlenek.")
     return 0
 
 
