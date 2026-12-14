@@ -8,6 +8,7 @@ DCL mérési naplók előkészítése, folyamatképességi és mérőrendszer-vi
 | --- | --- |
 | [Cpk – 101](README_CPK.md) | Mintavétel, adatimport, képességmutatók, grafikonok, tűrések, audit. |
 | [Gage R&R – 101](README_RANDR.md) | Mérési terv, körönkénti rendezés, dinamikus egyfájlos riport, MSA4, legacy és EMP. |
+| [Wide / HVCH XLSX → DCL](README_WIDE_EXPORT.md) | Horizontális export, MIN/MAX, fix forrásútvonal és azonosítók. |
 | [Excel-sablonok](README_TEMPLATES.md) | A `templates.zip` kibontása, sablonválasztás és Excel-ellenőrzés. |
 | [Rövidítések – EN/HU](ABBREVIATIONS.md) | Jelölések és szakkifejezések. |
 
@@ -24,7 +25,7 @@ DCL mérési naplók előkészítése, folyamatképességi és mérőrendszer-vi
 
 ## Telepítés
 
-Python 3.9 vagy újabb és a Python-verzióval kompatibilis függőségek szükségesek.
+A teljes eszközkészlethez Python 3.10 vagy újabb ajánlott (a wide konverter a `Path.write_text(newline=...)` paramétert használja); a builderek Python 3.9+ környezetre készültek.
 
 ```powershell
 python -m pip install openpyxl pandas lxml
@@ -43,7 +44,9 @@ ezmiez/
   rr_layout.py
   tolerance_policy.py
   tolerance_config.json
-  dcl_groupper_for_randr.py   # helyi, Windows-kompatibilis név
+  dcl_groupper_for_randr.py
+  dcl_from_traceymain.py
+  dcl_from_wide_export_static.py  # a wide forrás helyi, .py kiterjesztésű neve
   ...
   templates/                # kibontott XLSX-ek
 C:/Measurements/
@@ -52,16 +55,17 @@ C:/Measurements/
   RR/rr_rounds/             # rendezett R&R-körök
 ```
 
-A tárolóban a rendező [kettőspontos fájlnévvel](dcl_groupper_for%3Arandr.py) is elérhető. Windows alatt mentsd kettőspont nélkül; szükség esetén a fájlt külön töltsd le ahelyett, hogy a teljes ZIP-et változtatás nélkül bontanád ki.
+A rendező már Windows-kompatibilis néven szerepel a fájllistában. A wide konverter repository-neve jelenleg `dcl_gen_from_wide(hvch_type)` (nincs `.py` kiterjesztés); letöltéskor mentsd `dcl_from_wide_export_static.py` néven. Lásd a [wide útmutatót](README_WIDE_EXPORT.md).
 
 ## Programok
 
 | Fájl | Feladat | Indítás |
 | --- | --- | --- |
 | [dcl_from_traceymain.py](dcl_from_traceymain.py) | Tracey XLSX átalakítása DCL-be, ha szükséges | Külön |
+| [dcl_gen_from_wide(hvch_type)](dcl_gen_from_wide%28hvch_type%29) | Horizontális HVCH XLSX, egy DCL soronként, abszolút MIN/MAX | Külön, statikus útvonalakkal |
 | [batch_mod_dcls.py](batch_mod_dcls.py) | Engedélyezett metaadat-javítás, előellenőrzéssel és mentéssel | Opcionális |
 | [dcl_checker_chromamain.py](dcl_checker_chromamain.py) | Optikai X/Y bontás, hiányjelzők kezelése | Szükség szerint |
-| [dcl_groupper_for:randr.py](dcl_groupper_for%3Arandr.py) | R&R mérési körök kialakítása | R&R előtt, ha a fájlok nincsenek rendezve |
+| [dcl_groupper_for_randr.py](dcl_groupper_for_randr.py) | R&R körmappák, eltérések interaktív kezelése és extra archívum | R&R előtt, ha a fájlok nincsenek rendezve |
 | [cpkmain.py](cpkmain.py) | Cpk-riport mappánként | Külön |
 | [rrmain.py](rrmain.py) | Rev. 4: egy R&R-riport, változó jellemzőszámmal | Külön |
 | [rr_layout.py](rr_layout.py) | R&R munkafüzet méretezése és hivatkozásainak kiterjesztése | Automatikus import; nem önálló program |
@@ -70,6 +74,16 @@ A tárolóban a rendező [kettőspontos fájlnévvel](dcl_groupper_for%3Arandr.p
 | [cpk_measurement_audit.py](cpk_measurement_audit.py), [rr_measurement_audit.py](rr_measurement_audit.py) | Riportellenőrzés és külön megjelölt tesztmásolat | Opcionális |
 
 A [mailmain.py](mailmain.py) külön Windows/Office-automatizálás; nem része a mérési láncnak.
+
+## A forrásformátum kiválasztása
+
+| Forrás | Előkészítés |
+| --- | --- |
+| Már rendelkezésre álló DCL | Nincs XLSX-konverzió |
+| Függőleges Tracey export | `dcl_from_traceymain.py`; `--input` nélkül a `src`-t tartalmazó fájlnév alapján |
+| Horizontális HVCH export, `név_MIN`, `név`, `név_MAX` | Wide konverter; a `SOURCE_EXCEL` és `OUTPUT_DIR` változókat állítsd be. A B oszlop adja a sorozatszámot, az E a mérési időt. |
+
+Az R&R rendező a wide konverzió után a fájlnévben megőrzött időbélyeg alapján rendezhető (interaktív 4. opció). A többlet az `extra/<darabhely>/` archívumba kerül, a hiányzó hely üres marad. A 10. kör kiegészítő adat, az `extra/` pedig a vizsgálatból kizárt mérések helye – a kettő nem azonos.
 
 ## Gyors indítás
 
@@ -89,6 +103,8 @@ A Python az adatokat és képleteket írja, nem helyettesíti az Excel számít�
 
 Az auditprogramok tesztmásolatai külön `_SYNTHETIC_TEST_ONLY` jelölést kapnak. Csak elkülönített szoftvertesztben használhatók, nem mérési bizonyítékként, termékfelszabadításhoz vagy éles importforrásként.
 
-## Verzióellenőrzés
+## Verzióellenőrzés – 2026-12-14
 
-A dokumentáció a 2026-12-14-én elérhető forrásokra épül. A dinamikus R&R forrásváltozatban a `rrmain.py` fejlécében `revision 4` szerepel, és importálja az `rr_layout.py` modult. Korábbi, szintén `main` alatt elérhető nézet 50-es darabolást mutatott. A Cpk ellenőrizhető forrása még nullára korlátozza a negatív Cpk-t, és nem keres automatikusan a `templates/` almappában. A távoli ZIP bináris tartalma nem volt megnyitható az ellenőrzés során; a sablonnevek a korábban átadott csomagból származnak. A [sablonútmutató](README_TEMPLATES.md#verzióegyezés) tartalmazza a telepítés előtti ellenőrzéseket. Ez dokumentációfrissítés, nem új futtatási vagy Excel-validálási tanúsítvány.
+A megtekintett `main` forrásban a Rev. 4 builder egyetlen R&R fájlt készít, a rendező pedig már kezeli az extra archívumot és a fájlnévidőt. A builder azonban még a kör végére teszi az üres helyeket (`slots.extend(files + [None]*...)`), így közbenső hiánynál eltolódhat a darabsorrend. A hiányos vizsgálathoz a pozíciót megőrző builder szükséges. A Cpk builder továbbra is nullára korlátozza a negatív Cpk-t, miközben az audit számítása előjeles; automatikus `templates/` keresése sincs. Lásd a [sablonútmutatót](README_TEMPLATES.md#verzióegyezés).
+
+Az ellenőrzés forráskód- és dokumentáció-összevetés, nem új Excel-validálás. A pontos HEAD commit és a távoli ZIP bináris tartalma nem volt hozzáférhető. Egyes nyers Markdown nézetek régebbi verziót mutattak; a megtekintett mai repository-nézetre és a korábban átadott részletes dokumentációra épül ez a frissítés.

@@ -27,7 +27,7 @@ Minden mappában ugyanaz a tíz fizikai darab szerepeljen, azonos fájlnév szer
 
 ## 2. DCL előkészítés és rendezés
 
-A [Cpk előkészítési fejezete](README_CPK.md#3-dcl-ek-előkészítése) írja le a Tracey exportot, engedélyezett metaadat-javítást és optikai X/Y bontást. Ezek az R&R bemeneten is alkalmazhatók, a megfelelő fizikai mérési sorozaton.
+A [Cpk előkészítési fejezete](README_CPK.md#3-dcl-ek-előkészítése) írja le a Tracey és [wide/HVCH exportot](README_WIDE_EXPORT.md), engedélyezett metaadat-javítást és optikai X/Y bontást. Ezek az R&R bemeneten is alkalmazhatók, a megfelelő fizikai mérési sorozaton.
 
 ```powershell
 python .\dcl_checker_chromamain.py --root "C:\Measurements\RR\raw" --check --no-pause
@@ -38,34 +38,47 @@ A repository-minta 67 rekordot tartalmaz; hét ismert optikai pár szétválaszt
 
 ### Mérési körök kialakítása
 
-A tárolóban elérhető [dcl_groupper_for:randr.py](dcl_groupper_for%3Arandr.py) Windows alatt kettőspont nélkül mentendő. Ha a helyi csomag már így nevezi, nem szükséges újra letölteni.
+Használd a [dcl_groupper_for_randr.py](dcl_groupper_for_randr.py) aktuális, `extra` archívumot támogató verzióját. A wide konverter kimeneti mappájában (alapból `hvch_dcl`) futtasd a rendezést.
 
 ```powershell
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jozsef1fazekas-ui/ezmiez/main/dcl_groupper_for%3Arandr.py" -OutFile .\dcl_groupper_for_randr.py
-python .\dcl_groupper_for_randr.py --root "C:\Measurements\RR\raw" --check --no-pause
-python .\dcl_groupper_for_randr.py --root "C:\Measurements\RR\raw" --output "C:\Measurements\RR\rr_rounds" --no-pause
+python .\dcl_groupper_for_randr.py --root .\hvch_dcl --time-source filename --check --resolve
+python .\dcl_groupper_for_randr.py --root .\hvch_dcl --time-source filename
 ```
 
-A körönkénti mód 100 forrásfájlt vár: 10 azonosítható darab, darabonként 10 időben elkülönülő mérés. A támogatott fájlnevek alapján csoportosít, a felismerhető fejlécazonosítót is összevetheti. Darabonként időrendbe állít, majd az azonos sorszámú méréseket egy körmappába másolja; a darabok `01.dcl`–`10.dcl` neveket kapnak. Az eredetiek megmaradnak.
+A cél alapból `hvch_dcl/rr_rounds`, amely még nem létezhet. Normál módban a másoláshoz megerősítés kell. Paraméter nélküli időforrás-választásnál a 4. menüpont (fájlnévidő) az ajánlott a teljes időbélyeget hordozó exportokhoz. A fejléc másodperc pontosságú; a létrehozási és módosítási idő az exportálás vagy másolás ideje is lehet.
 
 | Kapcsoló | Hatás |
 | --- | --- |
 | `--root PATH` | Közvetlenül itt lévő DCL-ek |
-| `--output PATH` | Még nem létező cél; alapból a gyökér `rr_rounds` almappája |
+| `--output PATH` | Új célmappa; alapból a gyökér `rr_rounds` almappája |
 | `--rr-layout` | Körönkénti mód (alapértelmezett) |
-| `--time-source auto` | Tracey-időbélyeg, vagy minden fájlhoz érvényes fejlécidő; ha nincs, hiba |
-| `--time-source filename` | Tracey-fájlnévből |
+| `--time-source auto` | Fájlnévidő vagy minden fájlhoz érvényes fejlécidő |
+| `--time-source filename` | Teljes időbélyeg a fájlnévben |
 | `--time-source header` | DCL fejléc dátum és idő (6–7. mező) |
-| `--time-source mtime` / `creation` | Fájl módosítási / létrehozási ideje; nem feltétlenül mérési idő |
+| `--time-source mtime` / `creation` | Fájlrendszer módosítási / létrehozási ideje |
 | `--check` | Előnézet másolás nélkül |
-| `--no-pause` | Kilépési várakozás nélkül |
+| `--resolve` | Darabszámeltérés interaktív feloldása előnézetben is |
+| `--no-pause` | Kilépési várakozás nélkül; a normál interaktív feloldáshoz hagyd el, vagy add meg a `--resolve` kapcsolót |
 
-A rendezés előtt ellenőrizd a konzolon a sorrendet, majd jóváhagyás után a `rr_grouping_manifest.csv` fájlt. Az azonos időbélyegű, egy darabhoz tartozó mérések nem rendezhetők egyértelműen. Másolás vagy ZIP-ből kibontás módosíthatja a fájlrendszer időadatait.
+A rendező tíz fizikai darabot választ ki. Ha több azonosító van, a felhasználó jelöli ki a kizártakat. Ha egy darabnak tíznél több mérése van, meg kell jelölni a többletet. Ha kevesebb, a hiányzó kör számát kell megadni. Tíznél kevesebb azonosítható darab esetén a program megáll.
+
+```text
+rr_rounds/
+  1/ ... 10/               # körmappák; 01.dcl ... 10.dcl a fix darabhelyek
+  extra/
+    1/                     # 1. kiválasztott darab többletmérései, eredeti névvel
+    11/                    # első kizárt darab összes mérése
+    12/                    # következő kizárt darab, ha van
+  rr_grouping_manifest.csv
+  rr_exclusions.csv
+```
+
+Az összes forrásfájl megmarad. A `rr_grouping_manifest.csv` a 100 helyet és a hiányokat, a `rr_exclusions.csv` a kizárt méréseket és az extra útvonalat rögzíti. A 10. kör a kiegészítő mérési helyeket jelenti, nem a `extra/` archívumot; az utóbbit az R&R builder nem importálja.
 
 > [!IMPORTANT]
-> A kronológiai sorrend nem bizonyítja, hogy melyik operátor mért. Az A1, A2, A3, B1… sorrendnek a tényleges mérési tervhez kell igazodnia. Az `rrmain.py` a manifestet nem használja kötelező identitás-ellenőrzésre, hanem a mappák és fájlnevek sorrendjét olvassa. Kézi ellenőrzés szükséges.
+> A darabszám és az időrend önmagában nem igazolja az operátort vagy a körazonosságot. A jelenlegi rendező pontosan tíz fájl esetén nem kínál külön többlet/hiány választást: egy korai idegen mérés és egy későbbi hiány elfedheti egymást. A forráskronológiát és a valódi mérési tervet ellenőrizd a másolás előtt; téves körbe ne rendelj mérést, a forrásokat ne töröld vagy duplikáld.
 
-A régi `--legacy-product-layout` termékenként rendez és fájlokat mozgat, nem körönként másol. Ez a kimenet közvetlenül nem használható az R&R builderhez. A körönkénti mód kapcsolóinak működését ne feltételezd a legacy módban.
+A `--legacy-product-layout` külön, régi Windows mód: termékenként rendez és fájlokat mozgat, kimenete nem a builder körmappás bemenete.
 
 ## 3. Riport generálása
 
@@ -75,7 +88,9 @@ rr_rounds/
   2/01.dcl ... 10.dcl
   ...
   10/01.dcl ... 10.dcl
+  extra/
   rr_grouping_manifest.csv
+  rr_exclusions.csv
 ```
 
 A builder közvetlenül az 1–10 (vagy 01–10) nevű almappákat olvassa; nem rekurzív. Egy adott körhöz ne legyen két, eltérően nullázott könyvtár. A `--root` alapértéke a program/EXE mappája. Bontsd ki a `templates.zip`-et a [sablonútmutató](README_TEMPLATES.md) szerint.
@@ -98,7 +113,28 @@ A `--check` adat- és tűrésellenőrzést végez, CSV auditokat ír, de nem tö
 | `--quiet` | Debug üzenetek nélkül |
 | `--no-pause`, `--help` | Kilépési várakozás nélkül / súgó |
 
-Alapesetben minden mappához tíz fájl kötelező. Hiányos módban a mappa végén üresek maradnak a hiányzó helyek; a program nem tudja megállapítani, ha egy közbenső darab hiányzik. Tíznél több fájl egy körben nem megengedett. A hiányos riport nem teljes értékű MSA. Az R&R alapból blokkolja a felülvizsgálandó specifikációkat, külön `--strict-limits` nélkül.
+Alapesetben minden mappához tíz fájl kötelező. Tíznél több fájl egy körben nem megengedett. Az R&R alapból blokkolja a felülvizsgálandó specifikációkat, külön `--strict-limits` nélkül.
+
+> [!WARNING]
+> A GitHubon ellenőrzött Rev. 4 `discover()` még a kör végére fűzi az üres helyeket. Ha például `10/04.dcl` hiányzik, az `05.dcl` a 4. helyre kerül. A `--allow-incomplete` önmagában ezt nem javítja. Közbenső hiány esetén a pozíciót megőrző buildert kell telepíteni, vagy csak olyan importot szabad értékelni, amelynek minden felhasznált helye igazolt. A 90 alapmérés teljes lehet akkor is, ha a 10. kör hiányos; ettől a 100 helyes nyers elemzés még hiányos, és a builder előnézetként kezeli.
+
+A `--accept-inferred` csak az auditban ellenőrzött, szándékosan egyenlő határok megtartására szolgál. Az USL = LSL feltételnél a toleranciaalapú GRR nem értelmezhető; a kapcsoló nem módosítja a határokat, nem minősíti a mérőrendszert, és nem pótol adatot.
+
+### PyCharm és Windows parancsikon
+
+PyCharm: Run → Edit Configurations → Parameters. Példa felülvizsgált hiányos importhoz:
+
+```text
+--root "C:\Measurements\RR\rr_rounds" --allow-incomplete --template "C:\Templates\base_RR_6sigma_MSA4_A4_EMP_EN.xlsx"
+```
+
+A Windows EXE-hez hozz létre parancsikont, majd a Parancsikon fül Cél mezőjében az EXE idézőjeles útvonala után add meg a kapcsolókat. Az EXE saját Tulajdonságok ablakában ez nem állítható be. Példa, ha a limitek felülvizsgálata is megtörtént:
+
+```text
+"C:\Ezmiez\randr.exe" --root "C:\Measurements\RR\rr_rounds" --allow-incomplete --accept-inferred --template "C:\Templates\base_RR_6sigma_MSA4_A4_EMP_EN.xlsx"
+```
+
+Ez nem változtatja meg az EXE alapértelmezését és nem helyettesíti a fenti pozícióellenőrzést.
 
 ### Windows EXE
 
@@ -145,6 +181,7 @@ A `SEED_CHARACTERISTICS = 50` az eredeti BASE mintakiosztását jelzi. Az 50 nem
 | 51 | F:BD | 8–58 | 1 |
 | 74 | F:CA | 8–81 | 1 |
 | 105 | F:DF | 8–112 | 1 |
+| 450 | F:QM | 8–457 | 1 |
 
 A legacy VALEO jellemzőnként 40, a QS9000 20 soros blokkal bővül. A grafikonok száma nem nő jellemzőnként: a közös B3 kiválasztó a teljes indexet használja, ezért a 100 feletti és az azonos nevű jellemzők is elkülöníthetők. A BASE fájl közvetlen Excel-szerkesztése nem kapcsolja be a dinamikus méretezést. Ne cseréld a BASE-t egy generált, már átméretezett fájlra.
 
@@ -264,4 +301,4 @@ Az audit a 90 értékből számolt modern study- és toleranciaarányt, a legacy
 
 ## 9. Verzió és ellenőrzési korlátok
 
-A dinamikus leírás a GitHubon közvetlenül elérhető Rev. 4 forrásváltozatra vonatkozik. Másik elérhető nézet még Rev. 3-at mutatott, ezért telepítés előtt ellenőrizd a `rr_layout` importot és a `resize_workbook` hívást. A távoli `templates.zip` belső tartalmát ez az ellenőrzés nem tudta megnyitni. Nem történt új Excel-számítás vagy hálózati futtatás. A korábban átadott teszteredményeket nem tekintjük a jelenlegi távoli csomag bizonyított eredményeinek.
+A 2026-12-14-én megtekintett GitHub `rrmain.py` Rev. 4, importálja a `rr_layout` modult, és egyszer méretezi a teljes munkafüzetet. A régi `rrmain_rev2_saving.py` Rev. 3, 50-es csoportokra bont; ne ebből fordítsd a `randr.exe`-t. Az új grouper jelen van, de a jelenlegi builder nem kezeli a közbenső hiányokat fix pozícióként. A távoli `templates.zip` tartalma és a pontos HEAD commit nem volt ellenőrizhető; új Excel-számítás és Windows EXE-futtatás nem történt ebben a dokumentációs ellenőrzésben.

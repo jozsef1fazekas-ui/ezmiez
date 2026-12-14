@@ -67,6 +67,10 @@ python .\dcl_from_traceymain.py --input "C:\Measurements\trace_src.xlsx" --outpu
 
 `--input` nélkül a `--root` könyvtár legfrissebben módosított, nevében `src`-t tartalmazó XLSX-ét keresi. Alapértelmezett kimenet `dcl__output`. A `--target` (alap 50) csak várt fájlszám, nem pótol adatot. A `--check` nem ír kimenetet; újraexportálás a megfelelő nyers DCL-eket lecserélheti. Nem végez tűrésszámítást és optikai bontást. A megjelölt szintetikus fájlokat és az auditlapot tartalmazó bemeneteket elutasítja.
 
+### Wide / HVCH XLSX → DCL
+
+A [wide konverter](README_WIDE_EXPORT.md) külön forrásformátumot kezel: egy sor egy mérési futás, a jellemzőkhöz MIN / mért / MAX oszlopok tartoznak. A B oszlop adja a sorozatszámot, az E az időbélyeget. Nem használja a Tracey `src` automatikus keresését: a forrás és a cél a program elején rögzített útvonal. A DCL `nom_nom` mezője az abszolút határok értelmezését szolgálja (ha nincs felülíró szabály). Csak önálló, reprezentatív gyártási minták wide exportját használd Cpk-hoz; R&R újramérések és az `extra` archívum ne kerüljenek a rekurzív Cpk keresés alá.
+
 ### Opcionális metaadat-javítás
 
 ```powershell
@@ -118,6 +122,8 @@ A normális eloszlásnál az átlag ±1σ, ±2σ és ±3σ tartományának elmé
 A Cp-hez két megfelelően rendezett határ kell. Egyoldali specifikációhoz a megfelelő egyoldali index értelmezhető. Pozitív szórás és elegendő adat nélkül nincs képességmutató. A program `STDEV` képlete teljes mintaszórás, ezért az eredmény Ppk/Pp jellegű.
 
 ### Negatív Cpk – verziófüggő viselkedés
+
+A 2026-12-14-i forrásellenőrzéskor a `cpk_measurement_audit.py` már előjeles minimumot számolt, de a `cpkmain.py` még nullára korlátozta az Excel képletét. A két eszköz eltérhet, amíg a builder képletírását nem frissítik.
 
 A GitHubon ellenőrizhető `cpkmain.py` `write_formulas()` függvénye még a következő sémát írja a B oszlopba:
 

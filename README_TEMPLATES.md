@@ -80,6 +80,7 @@ A Rev. 4 `rrmain.py` betöltés és BASE-ellenőrzés után automatikusan meghí
 | 74 | F:CA | 8–81 | R5:R78 |
 | 105 | F:DF | 8–112 | R5:R109 |
 | 200 | F:GW | 8–207 | R5:R204 |
+| 450 | F:QM | 8–457 | R5:R454 |
 
 A `GRAPHIQUES MSA!B3` választó az index és a név alapján különbözteti meg a jellemzőket; a `B2` a cél-Cpk a konfigurálható változatban. A mérési sorrend azonos minden jellemzőnél; 5–94. sor = R&R, 95–104. sor = kiegészítő adatok. Az EMP felülírások a 288., 320., 324. sorban jellemzőnként állíthatók, és új importkor törlődnek.
 
@@ -91,7 +92,7 @@ A Cpk grafikont A4 fekvő, az EMP R&R grafikonlapot A4 álló nyomtatásra konfi
 
 ## Verzióegyezés
 
-A dokumentáció ellenőrzése során a GitHub [Rev. 4 R&R-forrása](https://raw.githubusercontent.com/jozsef1fazekas-ui/ezmiez/main/rrmain.py?raw=1) és a [dinamikus modul](rr_layout.py) elérhető volt, de egy másik gyorsítótárazott forrásnézet még a Rev. 3 kódot adta. A [Cpk-forrás](cpkmain.py) ellenőrizhető `write_formulas()` függvénye még `MAX(0,MIN(...))` képletet ír. A korábban átadott szabványosított csomag ettől eltérhet. A távoli archívum tartalma és a pontos HEAD commit nem volt ellenőrizhető.
+A 2026-12-14-én megtekintett GitHub [Rev. 4 R&R-forrása](rrmain.py) és a [dinamikus modul](rr_layout.py) az egyfájlos méretezést tartalmazza; a régi helyi Rev. 3 forrásból fordított EXE még csoportosít. Az aktuális builder közbenső hiány esetén továbbra is eltolhatja a mérési helyeket (lásd [R&R](README_RANDR.md#3-riport-generálása)). A [Cpk-forrás](cpkmain.py) ellenőrizhető `write_formulas()` függvénye még `MAX(0,MIN(...))` képletet ír. A korábban átadott szabványosított csomag ettől eltérhet. A távoli archívum tartalma és a pontos HEAD commit nem volt ellenőrizhető.
 
 Telepítés után futtasd:
 

@@ -86,6 +86,9 @@ A legacy EV/AV/PV szélességjellegű, a modern komponensek 1σ becslések. A mo
 
 | Jel | English | Magyar |
 | --- | --- | --- |
+| SN / ID | Serial Number / Identifier | A fizikai darab azonosítója; wide exportban B oszlop (`Azonosito`). |
+| MIN / MAX | Lower / upper limit | Wide exportban abszolút LSL / USL, nem megfigyelt minimum / maximum. |
+| Wide export | Horizontal measurement export | Egy mérési futás soronként, jellemzőnként mért érték és két határoszlop. |
 | DCL | Measurement log | Mérési napló; a rövidítés hivatalos feloldása nincs rögzítve a forrásban |
 | FCT | Functional Test | Funkcionális teszt |
 | ICT | In-Circuit Test | Áramköri teszt |
@@ -136,3 +139,5 @@ A legacy EV/AV/PV szélességjellegű, a modern komponensek 1σ becslések. A mo
 | SYNTHETIC TEST ONLY | Elkülönített, mesterséges tesztadat; éles használatra tilos |
 
 A státuszok pontos szövege a nyelvtől és a sablonverziótól függhet. A CSV importjelzés nem azonos a számított statisztikai elfogadással. A két vizsgálat mintavételi rendjét, módszerét és a specifikáció forrását minden esetben külön ellenőrizni kell.
+
+A wide forrásformátum részletes használata: [README_WIDE_EXPORT.md](README_WIDE_EXPORT.md). Az R&R `extra/` archívuma a vizsgálatból kizárt méréseket tárolja; nem azonos a 10. kiegészítő mérési körrel.
