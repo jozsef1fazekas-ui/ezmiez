@@ -50,10 +50,14 @@ CHART_SHEET = "Characteristic chart"
 
 def default_template():
     # Prefer the Hungarian deployment template beside the script/executable.
-    for name in ("base_Cpk_configurable_target_HU.xlsx", "base_Cpk_configurable_target.xlsx"):
-        candidate = ROOT / name
-        if candidate.is_file():
-            return candidate
+    for name in ("base_Cpk_configurable_target_HU.xlsx",
+                 "base_Cpk_configurable_target_EN.xlsx",
+                 "base_Cpk_configurable_target.xlsx",
+                 "base_Cpk_6sigma_EN.xlsx"):
+        for folder in (ROOT, ROOT / "templates"):
+            candidate = folder / name
+            if candidate.is_file():
+                return candidate
     return BASE_CPK_FILE
 
 
@@ -305,23 +309,23 @@ def write_coordinate_formulas(ws, r):
 def write_formulas(ws, r, last_col, suppress_capability=False):
     """Original Cpk layout with guards for undefined/non-numeric results."""
     data = f"Q{r}:{last_col}{r}"
+    present = f'M{r}<>""'
+    good = f'{present},COUNT({data})=COLUMNS({data}),ISNUMBER(G{r}),G{r}>0'
+    widths = (f'AND(OR(N{r}="",ISNUMBER(N{r})),OR(O{r}="",ISNUMBER(O{r})),'
+              f'OR(N{r}="",O{r}="",O{r}>N{r}))')
     formulas = {
-        1: f'=IF(M{r}="","",M{r})',
-        2: (f'=IF(COUNT(D{r}:E{r})=0,"",'
-            f'MAX(0,MIN(D{r}:E{r})))'),
-        3: (f'=IF(AND(ISNUMBER(N{r}),ISNUMBER(O{r}),'
-            f'ISNUMBER(G{r}),G{r}>0),(O{r}-N{r})/(6*G{r}),"")'),
-        4: (f'=IF(AND(ISNUMBER(N{r}),ISNUMBER(F{r}),'
-            f'ISNUMBER(G{r}),G{r}>0),(F{r}-N{r})/(3*G{r}),"")'),
-        5: (f'=IF(AND(ISNUMBER(O{r}),ISNUMBER(F{r}),'
-            f'ISNUMBER(G{r}),G{r}>0),(O{r}-F{r})/(3*G{r}),"")'),
-        6: f'=IF(COUNT({data})>0,AVERAGE({data}),"")',
-        7: f'=IF(COUNT({data})>1,STDEV({data}),"")',
-        8: f'=IF(COUNT({data})>0,MAX({data}),"")',
-        9: f'=IF(COUNT({data})>0,MIN({data}),"")',
-        10: f'=IF(COUNT({data})>0,H{r}-I{r},"")',
-        11: f'=IF(ISNUMBER(N{r}),N{r},"")',
-        12: f'=IF(ISNUMBER(O{r}),O{r},"")',
+        1: f'=IF({present},M{r},"")',
+        2: f'=IF(COUNT(D{r}:E{r})=0,"",MIN(D{r}:E{r}))',
+        3: f'=IF(AND({good},ISNUMBER(N{r}),ISNUMBER(O{r}),O{r}>N{r}),(O{r}-N{r})/(6*G{r}),"")',
+        4: f'=IF(AND({good},ISNUMBER(N{r}),ISNUMBER(F{r}),{widths}),(F{r}-N{r})/(3*G{r}),"")',
+        5: f'=IF(AND({good},ISNUMBER(O{r}),ISNUMBER(F{r}),{widths}),(O{r}-F{r})/(3*G{r}),"")',
+        6: f'=IF(AND({present},COUNT({data})>0),AVERAGE({data}),"")',
+        7: f'=IF(AND({present},COUNT({data})>1),STDEV({data}),"")',
+        8: f'=IF(AND({present},COUNT({data})>0),MAX({data}),"")',
+        9: f'=IF(AND({present},COUNT({data})>0),MIN({data}),"")',
+        10: f'=IF(AND({present},COUNT({data})>0),H{r}-I{r},"")',
+        11: f'=IF(AND({present},ISNUMBER(N{r})),N{r},"")',
+        12: f'=IF(AND({present},ISNUMBER(O{r})),O{r},"")',
     }
     if suppress_capability:
         # A zero-width specification cannot yield a meaningful capability
@@ -464,6 +468,10 @@ def generate_folder(args, root, scan_root):
     equipment_id = prompt_required("Measurement equipment ID: ")
     output_filename, sheet_name = report_names(product_designation)
     output_cpk_file = root / output_filename
+    if (output_cpk_file.resolve() == base_cpk_file or
+            (output_cpk_file.exists() and base_cpk_file.exists()
+             and output_cpk_file.samefile(base_cpk_file))):
+        raise ValueError("Selected template is also the output filename; choose a different product name or template.")
 
     config_path = args.tolerance_config
     if config_path is None and not (root / "tolerance_config.json").exists():

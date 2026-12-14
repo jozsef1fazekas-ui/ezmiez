@@ -1,4 +1,4 @@
-"""All-in-one DCL -> Gage R&R builder, revision 4 — dynamic characteristics (Python 3.9+, openpyxl).
+"""All-in-one DCL -> Gage R&R builder, revision 4.1 — dynamic characteristics, fixed part slots (Python 3.9+, openpyxl).
 
 Run from any working directory. Input folders 1..10 (or 01..10) are next to the script
 (or executable), unless --root is supplied. Run --help for options.
@@ -51,6 +51,8 @@ def default_template():
 
 FOLDER_COUNT = 10
 FILES_PER_FOLDER = 10                 # 10 ordered parts per trial block; 10th block is extra
+CORE_SLOTS = 9 * FILES_PER_FOLDER
+PART_SLOT_NAME = re.compile(r"(?:0[1-9]|10)\.dcl", re.IGNORECASE)
 FIRST_COL = 6                         # F
 FIRST_ROW = 5
 DEBUG = True
@@ -254,9 +256,27 @@ def discover(root, allow_incomplete):
         if len(files) != FILES_PER_FOLDER and not allow_incomplete:
             raise ValueError(
                 f"{folder}: expected {FILES_PER_FOLDER} files for the 10x10 "
-                "template. Use --allow-incomplete only for import previews."
+                "template. Use --allow-incomplete to retain missing slots."
             )
-        slots.extend(files + [None]*(FILES_PER_FOLDER-len(files)))
+        # The grouper names files by physical part slot, not by their rank
+        # among the files present. Never compact a missing middle position.
+        numbered = [f for f in files if PART_SLOT_NAME.fullmatch(f.name)]
+        if len(numbered) == len(files):
+            by_slot = {}
+            for f in numbered:
+                part = int(f.stem)
+                if part in by_slot:
+                    raise ValueError(f"{folder}: duplicate part slot {part:02d}")
+                by_slot[part] = f
+            slots.extend(by_slot.get(part) for part in range(1, FILES_PER_FOLDER + 1))
+        elif numbered:
+            raise ValueError(f"{folder}: mixed part-slot and legacy filenames; use 01.dcl..10.dcl consistently")
+        elif len(files) == FILES_PER_FOLDER:
+            # Backward compatibility: complete legacy folders use sorted order.
+            slots.extend(files)
+        else:
+            raise ValueError(f"{folder}: missing part positions cannot be established from legacy filenames. "
+                             "Regroup or name the remaining files 01.dcl..10.dcl by their actual part slots.")
     if not any(slots):
         raise ValueError("No DCL files found in numbered folders 1..10")
     return slots
@@ -321,13 +341,20 @@ def write_characteristic_audit(root, records, values, specs, classifications, sl
     """Distinguish numeric-study candidates from excluded/preview columns."""
     rows = []
     present = [i for i, path in enumerate(slots) if path is not None]
+    core = [i for i in present if i < CORE_SLOTS]
+    supplementary = [i for i in present if i >= CORE_SLOTS]
+    supplementary_slots = FOLDER_COUNT * FILES_PER_FOLDER - CORE_SLOTS
     for i, (rec, vals, spec, kind) in enumerate(zip(records, values, specs, classifications)):
         numeric = sum(isinstance(vals[j], (int, float)) for j in present)
         missing = sum(vals[j] is None for j in present)
         text = len(present) - numeric - missing
+        core_numeric = sum(isinstance(vals[j], (int, float)) for j in core)
+        supp_numeric = sum(isinstance(vals[j], (int, float)) for j in supplementary)
+        core_status = "COMPLETE_NUMERIC" if core_numeric == CORE_SLOTS else "INCOMPLETE_OR_NONNUMERIC"
+        supp_status = "COMPLETE_NUMERIC" if supp_numeric == supplementary_slots else "INCOMPLETE_OR_NONNUMERIC"
         if kind in ("process", "categorical"):
             status = "EXCLUDED_NONMEASUREMENT"
-        elif len(present) != FOLDER_COUNT * FILES_PER_FOLDER or missing or text:
+        elif core_status != "COMPLETE_NUMERIC":
             status = "INCOMPLETE_OR_NONNUMERIC"
         elif spec.review:
             status = "REVIEW_LIMITS"
@@ -337,14 +364,18 @@ def write_characteristic_audit(root, records, values, specs, classifications, sl
             status = "NUMERIC_CANDIDATE"
         rows.append([i+1, rec.name, kind, status, numeric, missing, text,
                      len(slots)-len(present), spec.lsl, spec.usl,
-                     report_filename(product_name),
-                     FIRST_COL+i])
+                     report_filename(product_name), FIRST_COL+i,
+                     len(core), core_numeric, CORE_SLOTS-len(core), core_status,
+                     len(supplementary), supp_numeric, supplementary_slots-len(supplementary), supp_status])
     write_table(root/"rr_characteristic_audit.csv", [
         ["index", "characteristic", "classification", "import_status",
          "numeric_observations", "missing_observations", "text_observations",
-         "empty_file_slots", "lsl", "usl", "workbook", "excel_column_number"],
+         "empty_file_slots", "lsl", "usl", "workbook", "excel_column_number",
+         "core_files_present", "core_numeric_observations", "core_empty_file_slots", "core_status",
+         "supplementary_files_present", "supplementary_numeric_observations", "supplementary_empty_file_slots", "supplementary_status"],
         *rows], ",")
     return rows
+
 
 def write_intermediates(root, records, raw, specs):
     # Keep the original transposed limits format, and merged test rows.
@@ -551,7 +582,7 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
         # Select the first complete numeric characteristic, or the first imported one.
         candidates = [i for i in range(start, end)
                       if classifications[i] not in ("process", "categorical")
-                      and all(isinstance(v, (int, float)) for v in values[i][:90])]
+                      and all(isinstance(v, (int, float)) for v in values[i][:CORE_SLOTS])]
         selected = candidates[0] if candidates else start
         set_cell(graph, 3, 2, f"{selected-start+1:02d} | {records[selected].name}")
         # Generated report names occupy contiguous positions. Exclude unused trailing slots.
@@ -597,7 +628,7 @@ def main(argv=None):
                         help="BASE workbook path (default: 6sigma MSA4 EMP EN, local/templates then shared)")
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches input root, then script/EXE directory")
     parser.add_argument("--allow-incomplete", action="store_true",
-                        help="Allow missing samples, leaving their fixed slots blank; preview only")
+                        help="Allow missing samples in fixed part slots; missing core readings are preview only")
     parser.add_argument("--accept-inferred", action="store_true",
                         help="Retain intentional zero-width specifications after reviewing audit")
     parser.add_argument("--no-pause", action="store_true")
@@ -622,7 +653,7 @@ def main(argv=None):
     log(f"TEMPLATE         = {template}")
     log(f"EXPECTED SLOTS   = {FOLDER_COUNT} x {FILES_PER_FOLDER}")
     print("Study mapping: folders 1-3=A, 4-6=B, 7-9=C; folder 10=extra readings.")
-    print("Files in every folder must sort into the same part order (1-10).")
+    print("Use 01.dcl..10.dcl for fixed part positions; complete legacy folders use sorted order.")
     log(f"MODE             = {'CHECK' if args.check else 'GENERATE'}")
     if existing_reports(root):
         print("NOTICE: existing R&R reports may be from an earlier run; check completion and timestamps.")
@@ -649,6 +680,9 @@ def main(argv=None):
     review = [(i,r,s) for i,(r,s) in enumerate(zip(records,specs),1) if s.review]
     print(f"DCL files: {count} | Characteristics: {len(records)} | "
           f"Measurement positions imported: {count*len(records)}")
+    core_count = sum(path is not None for path in slots[:CORE_SLOTS])
+    supplementary_count = count - core_count
+    print(f"Core files: {core_count}/{CORE_SLOTS} | Supplementary files: {supplementary_count}/{FILES_PER_FOLDER}")
     print(f"Limit modes requiring review: {len(review)} (rr_limit_audit.csv)")
     for i,r,s in review:
         print(f"REVIEW #{i} {r.name}: {s.mode} -> {s.lsl}, {s.usl} ({s.reason})")
@@ -664,8 +698,10 @@ def main(argv=None):
     if template in [path.resolve() for path in planned]:
         raise ValueError("The template is also an output filename. Copy it to "
                          "base_rr.xlsx or select a separate template path.")
-    if count != len(slots):
-        print("WARNING: incomplete study; generated workbook is an import preview only.")
+    if core_count != CORE_SLOTS:
+        print("WARNING: incomplete 90-reading core study; generated workbook is an import preview only.")
+    if supplementary_count != FILES_PER_FOLDER:
+        print("WARNING: incomplete supplementary round; results requiring all 100 readings must be reviewed.")
     non_numeric = sum(x is not None and not isinstance(x,(int,float))
                       for row in values for x in row)
     if non_numeric:
