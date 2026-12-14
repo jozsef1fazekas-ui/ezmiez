@@ -550,7 +550,7 @@ def capability(values, lo, hi):
         limits.append((mean-lo)/(3*sd))
     if hi is not None:
         limits.append((hi-mean)/(3*sd))
-    return max(0.0,min(limits))
+    return min(limits)
 
 def sample(values, lo, hi, digits, target, rng):
     n=len(values)
