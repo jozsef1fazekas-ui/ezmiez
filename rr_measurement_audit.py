@@ -726,7 +726,13 @@ def process_report(args, source, dest):
         raise ValueError("Input is already a synthetic test workbook.")
     raw=load_workbook(source,read_only=True,data_only=True)
     ws=wb["FICHIER DE MESU"]
-    data=list(raw[ws.title].iter_rows(min_row=1,max_row=328,max_col=55,values_only=True))
+    characteristic_columns = [c.column for c in ws[1][5:]
+                              if c.value is not None and str(c.value).strip()]
+    if not characteristic_columns:
+        raw.close(); wb.close()
+        raise ValueError("No characteristics found in measurement sheet.")
+    last_col = max(characteristic_columns)
+    data=list(raw[ws.title].iter_rows(min_row=1,max_row=328,max_col=last_col,values_only=True))
     raw.close()
     if [data[r][4] for r in range(3)] not in (["Parameter","LSL","USL"],["Paraméter","LSL","USL"]):
         raise SystemExit("Unexpected measurement sheet layout.")
@@ -748,7 +754,7 @@ def process_report(args, source, dest):
     records=[]; jobs=[]
     print(f"\n{source.name} | R&R limit < {args.max_rr:g}% | NDC >= {args.min_ndc}")
     print("SYNTHETIC TEST ONLY. Targets are maximum applicable R&R percentages and minimum NDC; skip preserves original data.")
-    for col in range(6,56):
+    for col in characteristic_columns:
         index=col-1; letter=get_column_letter(col); name=data[0][index]
         if name is None or str(name).strip()=="":
             continue
