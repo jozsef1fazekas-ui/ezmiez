@@ -6,6 +6,7 @@ A programok a DCL mérési fájlok előkészítésében, a folyamatképesség (C
 
 | Útmutató | Miről szól? |
 | --- | --- |
+| [Használati útmutató – gyakorlati példa](manual.md) | Lépésről lépésre: Cpk és R&R riport, PyCharm-paraméterek, EXE készítése és indítása, ellenőrzés. |
 | [Cpk – 101](README_CPK.md) | Mintavétel, adatok beolvasása, képességmutatók, grafikonok, tűréshatárok és ellenőrzés. |
 | [Gage R&R – 101](README_RANDR.md) | Mérési terv, a fájlok rendezése mérési körök szerint, MSA4, korábbi számítási módszerek és EMP. |
 | [Wide / HVCH XLSX → DCL](README_WIDE_EXPORT.md) | Soronkénti Excel-export átalakítása, MIN/MAX értékek, fájlútvonalak és azonosítók. |
