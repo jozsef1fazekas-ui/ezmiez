@@ -2,6 +2,7 @@ from pathlib import Path
 import csv
 import argparse
 from dataclasses import replace
+from copy import copy
 from datetime import date
 # Defer dependency errors to main(), so a console EXE can display them and pause.
 DEPENDENCY_ERROR = None
@@ -49,7 +50,10 @@ TEMPLATE_NAMES = (
 
 DEBUG = True
 MAX_SAMPLES = 200
-MAX_CHARACTERISTICS = 996
+MAX_CHARACTERISTICS = 1000
+FIRST_DATA_ROW = 5
+SEED_LAST_ROW = 1000
+LAST_DATA_ROW = FIRST_DATA_ROW + MAX_CHARACTERISTICS - 1
 CHART_SHEET = "Characteristic chart"
 
 
@@ -497,16 +501,48 @@ def write_formulas(ws, r, last_col, suppress_capability=False):
 
 
 
+def extend_report_capacity(ws):
+    """Extend the existing 996-row BASE in memory; never modify the BASE file."""
+    # Copy styles (not values or formulas) from the last preformatted row.
+    # The import loop writes all formulas and values, including the new rows.
+    for r in range(SEED_LAST_ROW + 1, LAST_DATA_ROW + 1):
+        if SEED_LAST_ROW in ws.row_dimensions and r not in ws.row_dimensions:
+            dimension = copy(ws.row_dimensions[SEED_LAST_ROW])
+            dimension.index = r
+            ws.row_dimensions[r] = dimension
+        for c in range(1, 16 + MAX_SAMPLES + 1):
+            destination = ws.cell(r, c)
+            if not destination.has_style:
+                destination._style = copy(ws.cell(SEED_LAST_ROW, c)._style)
+    # Preserve the BASE differential styles, formulas, and rule priorities.
+    # Only the recognized characteristic ranges need to be resized.
+    ranges = {f"{a}5:{b}{SEED_LAST_ROW}": f"{a}5:{b}{LAST_DATA_ROW}"
+              for a, b in (("B", "B"), ("C", "E"), ("Q", "HH"))}
+    cf = ws.conditional_formatting
+    original = list(cf._cf_rules.items())
+    cf._cf_rules.clear()
+    for key, rules in original:
+        target = ranges.get(str(key.sqref))
+        if target is not None:
+            key = copy(key)
+            key.sqref = target
+        cf._cf_rules.setdefault(key, []).extend(rules)
+
+
 def configure_report(wb, ws, limits_data, merged_data, excluded_rows, last_row):
     """Refresh dropdown, bind chart to generated tab, and configure A4 output."""
     graph = wb[CHART_SHEET]
     graph["B4"] = '=IFERROR(INDEX(CpkSource[Worksheet name],1)&"","")'
     # Number each entry so duplicate names and wildcard characters are unambiguous.
-    for r in range(5, 1001):
+    for r in range(FIRST_DATA_ROW, LAST_DATA_ROW + 1):
         graph[f"AA{r}"] = (f'=IFERROR(IF(INDIRECT($Q$4&"M"&ROW())="","",'
                               f'TEXT(ROW()-4,"0000")&" | "&INDIRECT($Q$4&"M"&ROW())),"")')
+        graph[f"AB{r}"] = f'=IF(AA{r}="",0,ROW()-4)'
+    for validation in graph.data_validations.dataValidation:
+        if str(validation.sqref) == "B3" and validation.type == "list":
+            validation.formula1 = f'OFFSET($AA$5,0,0,MAX(1,MAX($AB$5:$AB${LAST_DATA_ROW})),1)'
     graph["Q3"] = ('=IFERROR(IF(AND($B$3<>"",VALUE(LEFT($B$3,4))>=1,'
-                   'VALUE(LEFT($B$3,4))<=996,$B$3=INDEX($AA$5:$AA$1000,'
+                   f'VALUE(LEFT($B$3,4))<={MAX_CHARACTERISTICS},$B$3=INDEX($AA$5:$AA${LAST_DATA_ROW},'
                    'VALUE(LEFT($B$3,4)))),VALUE(LEFT($B$3,4))+4,""),"")')
     selected = next((i for i, row in enumerate(merged_data) if i not in excluded_rows
                      and sum(isinstance(x, (int,float)) for x in row) >= 2), None)
@@ -529,7 +565,7 @@ def configure_report(wb, ws, limits_data, merged_data, excluded_rows, last_row):
     # reference another worksheet in older Excel versions.
     configurable = graph["B8"].value is not None and graph["D8"].data_type == "f"
     threshold = 'INDIRECT("\'Characteristic chart\'!$B$8")' if configurable else '1.67'
-    key = "B5:B1000"
+    key = f"B5:B{LAST_DATA_ROW}"
     try:
         del ws.conditional_formatting[key]
     except KeyError:
@@ -871,7 +907,8 @@ def generate_folder(args, root, scan_root):
                          f"and {MAX_SAMPLES} samples; got {len(limits_data)} and {amount_of_dcl}.")
     # Explicit fixed capacities are required: sparsely saved templates may not
     # expose the complete preallocated range in openpyxl's max_row/max_column.
-    max_row = max(ws.max_row, 1000)
+    extend_report_capacity(ws)
+    max_row = max(ws.max_row, LAST_DATA_ROW)
     max_col = max(ws.max_column, 16+MAX_SAMPLES)
     # Clear old input values only, retaining template formatting,
     # headers and column P. This also allows a previously filled

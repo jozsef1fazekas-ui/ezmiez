@@ -4,7 +4,8 @@ Run from any working directory. Input folders 1..10 (or 01..10) are next to the 
 (or executable), unless --root is supplied. Run --help for options.
 """
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from copy import copy
 from datetime import date
 import argparse
 import csv
@@ -17,6 +18,7 @@ import re
 DEPENDENCY_ERROR = None
 try:
     from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
     from rr_layout import SEED_CHARACTERISTICS, check_count, resize_workbook
     from openpyxl.workbook.properties import CalcProperties
     from openpyxl.worksheet.page import PageMargins
@@ -681,13 +683,13 @@ def configure_graph_print(graph, emp, configurable, has_preview_columns):
         # are unchanged and end before the bottom boundary of each print region.
         graph.merge_cells("U229:AD229")
         graph["U229"] = f'="EMP | {label}"&$B$7'
-        graph["U229"].font = Font(bold=True, size=12)
+        graph["U229"].font = Font(name="Arial", bold=True, size=12)
         graph.row_dimensions[229].height = 21
         areas.extend(["A230:C261", "U229:AD268"])
         if configurable:
             graph.merge_cells("U290:AD290")
             graph["U290"] = f'="{label}"&$B$7'
-            graph["U290"].font = Font(bold=True, size=12)
+            graph["U290"].font = Font(name="Arial", bold=True, size=12)
             graph.row_dimensions[290].height = 21
             areas.append("U269:AD291")
     graph.print_area = areas
@@ -716,6 +718,79 @@ def configure_graph_print(graph, emp, configurable, has_preview_columns):
     if has_preview_columns:
         graph.oddFooter.left.text = "Ellenőrizendő oszlopok / Review columns: rr_characteristic_audit.csv"
         graph.oddFooter.left.size = 8
+
+
+def guard_legacy_results(wb, n, excluded=()):
+    """Keep valid legacy estimators, but do not turn missing inputs into zeros.
+
+    Apply in the generated report after layout expansion; the BASE is read-only.
+    The legacy tolerance ratios require 90 numeric core readings, nonconstant
+    readings and two ordered numeric limits. Descriptive EV/AV/PV statistics
+    do not need an engineering tolerance. The modern study/EMP formulas are
+    independent of this legacy guard.
+    """
+    ws, valeo, qs, recap = (wb[name] for name in
+                           (SHEET_NAME, "CAPA VALEO", "CAPA QS9000", RECAP_SHEET))
+    excluded = set(excluded)
+    def guard(cell, condition):
+        if cell.data_type == "f":
+            cell.value = f'=IFERROR(IF({condition},{cell.value[1:]},""),"")'
+    def numeric_link(cell):
+        if cell.data_type == "f":
+            ref = cell.value[1:]
+            cell.value = f'=IFERROR(IF(ISNUMBER({ref}),{ref},""),"")'
+    for i in range(n):
+        if i in excluded:
+            continue
+        col = get_column_letter(FIRST_COL + i)
+        vb, qb, rr = 40*i, 20*i, 8+i
+        src = f"'{SHEET_NAME}'!${col}$"
+        core = f"{src}5:${col}$94"
+        complete = f'COUNT({core})={CORE_SLOTS}'
+        width = f'AND(ISNUMBER({src}2),ISNUMBER({src}3),{src}3>{src}2)'
+        valid = f'AND({complete},{width},MAX({core})>MIN({core}))'
+        # Do not present an absent engineering limit as zero in the legacy header.
+        for r in (7, 8):
+            numeric_link(valeo.cell(vb+r, 8))
+        guard(valeo.cell(vb+9, 8), width)
+        raw_rows = {13,14,15,18,19,20,23,24,25}
+        for r in range(13, 33):
+            for cell in next(valeo.iter_rows(min_row=vb+r, max_row=vb+r, min_col=2, max_col=26)):
+                if r in raw_rows and 4 <= cell.column <= 13:
+                    numeric_link(cell)
+                elif r == 30 and cell.column in (4, 6, 26):
+                    if cell.column == 4:
+                        numeric_link(cell)
+                    else:
+                        guard(cell, f'ISNUMBER(D{vb+30})')
+                else:
+                    guard(cell, complete)
+        for r in (3, 5, 7, 9):
+            guard(qs.cell(qb+r, 9), valid)
+        for r in (4, 6, 8, 10, 12):
+            guard(qs.cell(qb+r, 5), complete)
+        numeric_link(qs.cell(qb+12, 9))
+        for c in (3, 4, 6, 7, 8, 9, 10, 11):
+            numeric_link(recap.cell(rr, c))
+        guard(recap.cell(rr, 12), f'ISNUMBER(K{rr})')
+        # Specification-based counts and configurable capability results must
+        # not treat equal limits as a valid one-point tolerance. Keep one-sided
+        # specifications and the explicitly entered EMP width override intact.
+        engineering = (f'AND(OR(ISNUMBER({col}2),ISNUMBER({col}3)),'
+                       f'OR(NOT(ISNUMBER({col}2)),NOT(ISNUMBER({col}3)),{col}3>{col}2))')
+        for r in (153, 311, *((265, 266, 267, 269, 270, 271, 272, 273)
+                               if ws.cell(267, FIRST_COL+i).data_type == "f" else ())):
+            guard(ws.cell(r, FIRST_COL+i), engineering)
+    # The harmonised BASE has this 1,000-characteristic raw-data CF range.
+    # Extend it when a larger study is generated; preserve its relative origin.
+    cf = valeo.conditional_formatting
+    original = list(cf._cf_rules.items())
+    cf._cf_rules.clear()
+    for key, rules in original:
+        if str(key.sqref) == "D13:M39985":
+            key = copy(key)
+            key.sqref = f"D13:M{40*(n-1)+25}"
+        cf._cf_rules.setdefault(key, []).extend(rules)
 
 
 def generate_workbooks(root, template, records, values, specs, classifications, staged_files, header, units=None):
@@ -797,6 +872,7 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                          else "RAW DATA ONLY")
             # Keep the fixed helper position but do not offer it as a chart item.
             graph.cell(5+i, 18).value = None
+        guard_legacy_results(wb, end, excluded=reviewed)
         for offset in range(end):
             recap.cell(8 + offset, 13).value = (
                 start + offset + 1 if start + offset < end and classifications[start+offset] != "skipped" else None)
@@ -849,6 +925,27 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
         print(f"Created: {output.name}")
     return outputs
 
+def limit_review_specs(specs, strict=False):
+    """Match the Cpk default without discarding reviewed limits or observations."""
+    zero_width = {i for i, spec in enumerate(specs)
+                  if spec.lsl is not None and spec.usl is not None and spec.lsl == spec.usl}
+    audit_specs = [replace(spec, review=True, reason=spec.reason +
+                    ("; strict mode: workbook blocked" if strict else
+                     "; engineering tolerance-based indices suppressed unless a positive independent EMP override is entered"))
+                   if i in zero_width else spec for i, spec in enumerate(specs)]
+    return zero_width, audit_specs
+
+
+def enforce_limit_review(specs, zero_width, audit_specs, strict, accept_inferred):
+    if strict:
+        check_review(audit_specs, False)
+    else:
+        check_review([s for i, s in enumerate(specs) if i not in zero_width], accept_inferred)
+    if zero_width:
+        print(f"WARNING: {len(zero_width)} zero-width specifications; measurements and limits "
+              "retained, engineering tolerance-based indices suppressed. Review rr_limit_audit.csv.")
+
+
 def main(argv=None):
     global DEBUG
     if DEPENDENCY_ERROR is not None:
@@ -860,8 +957,11 @@ def main(argv=None):
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches input root, then script/EXE directory")
     parser.add_argument("--allow-incomplete", action="store_true",
                         help="Allow missing samples in fixed part slots; missing core readings are preview only")
-    parser.add_argument("--accept-inferred", action="store_true",
-                        help="Retain intentional zero-width specifications after reviewing audit")
+    review_options = parser.add_mutually_exclusive_group()
+    review_options.add_argument("--accept-inferred", action="store_true",
+                        help="Legacy compatibility; zero-width rows are retained without tolerance-based indices")
+    review_options.add_argument("--strict-limits", action="store_true",
+                        help="Stop workbook generation when any specification requires review")
     parser.add_argument("--ignore-gravir-identifier", action="store_true",
                         help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from numeric R&R")
     parser.add_argument("--characteristic-mismatch", choices=("ask", "include", "skip"),
@@ -924,7 +1024,8 @@ def main(argv=None):
     check_count(len(records))
     units = resolved_units(records, raw, ignore_gravir_identifier=args.ignore_gravir_identifier,
                            classifications=classifications)
-    write_audit(root, slots, records, specs)
+    zero_width, audit_specs = limit_review_specs(specs, args.strict_limits)
+    write_audit(root, slots, records, audit_specs)
     audit_rows = write_characteristic_audit(
         root, records, values, specs, classifications, slots,
         header.product_name if header else None)
@@ -939,7 +1040,7 @@ def main(argv=None):
               "for tolerance-based numerical R&R. Template formulas may not handle blank inputs.")
 
     count = sum(x is not None for x in slots)
-    review = [(i,r,s) for i,(r,s) in enumerate(zip(records,specs),1) if s.review]
+    review = [(i,r,s) for i,(r,s) in enumerate(zip(records,audit_specs),1) if s.review]
     print(f"DCL files: {count} | Characteristics: {len(records)} | "
           f"Measurement positions imported: {count*len(records)}")
     core_count = sum(path is not None for path in slots[:CORE_SLOTS])
@@ -950,7 +1051,7 @@ def main(argv=None):
         print(f"REVIEW #{i} {r.name}: {s.mode} -> {s.lsl}, {s.usl} ({s.reason})")
     for mode in ('absolute', 'percent', 'none'):
         print(f'{mode} limits: {sum(s.mode == mode for s in specs)}')
-    check_review(specs, args.accept_inferred)
+    enforce_limit_review(specs, zero_width, audit_specs, args.strict_limits, args.accept_inferred)
     if args.check:
         print("Check complete: no workbooks generated and no DCL files changed.")
         return []

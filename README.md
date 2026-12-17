@@ -1,41 +1,70 @@
 # Ezmiez – Cpk és Gage R&R
 
-DCL mérési naplók előkészítése, folyamatképességi és mérőrendszer-vizsgálati Excel-riportok előállítása, valamint elkülönített tesztelés.
+A programok a DCL mérési fájlok előkészítésében, a folyamatképesség (Cpk) és a mérőrendszer (Gage R&R) vizsgálatában segítenek. Az eredményeket Excel-riportokban lehet áttekinteni. Külön programok állnak rendelkezésre a riportok ellenőrzésére és a szoftver tesztelésére.
 
-## Dokumentáció
+## Útmutatók
 
-| Útmutató | Tartalom |
+| Útmutató | Miről szól? |
 | --- | --- |
-| [Cpk – 101](README_CPK.md) | Mintavétel, adatimport, képességmutatók, grafikonok, tűrések, audit. |
-| [Gage R&R – 101](README_RANDR.md) | Mérési terv, körönkénti rendezés, dinamikus egyfájlos riport, MSA4, legacy és EMP. |
-| [Wide / HVCH XLSX → DCL](README_WIDE_EXPORT.md) | Horizontális export, MIN/MAX, fix forrásútvonal és azonosítók. |
-| [Excel-sablonok](README_TEMPLATES.md) | A `templates.zip` kibontása, sablonválasztás és Excel-ellenőrzés. |
-| [Rövidítések – EN/HU](ABBREVIATIONS.md) | Jelölések és szakkifejezések. |
+| [Cpk – 101](README_CPK.md) | Mintavétel, adatok beolvasása, képességmutatók, grafikonok, tűréshatárok és ellenőrzés. |
+| [Gage R&R – 101](README_RANDR.md) | Mérési terv, a fájlok rendezése mérési körök szerint, MSA4, korábbi számítási módszerek és EMP. |
+| [Wide / HVCH XLSX → DCL](README_WIDE_EXPORT.md) | Soronkénti Excel-export átalakítása, MIN/MAX értékek, fájlútvonalak és azonosítók. |
+| [Excel-sablonok](README_TEMPLATES.md) | Sablonválasztás, mappák és ellenőrzés Excelben. |
+| [Rövidítések – EN/HU](ABBREVIATIONS.md) | Angol és magyar szakkifejezések, jelölések. |
 
-## Két vizsgálat, két külön bemenet
+## 1. Cpk és Gage R&R – két külön vizsgálat
 
 | | Cpk/Ppk | Gage R&R |
 | --- | --- | --- |
-| Cél | A gyártási folyamat átlaga és változékonysága a specifikációhoz képest | A mérésből és a darabok különbségéből eredő variáció elkülönítése |
-| Adatgyűjtés | Reprezentatív, önálló gyártási minták | Ugyanazon tíz darab ismételt mérései, meghatározott operátori sorrendben |
-| Kimenet | DCL-mappánként egy Excel | Rev. 4 esetén vizsgálatonként egy Excel |
+| Mire ad választ? | Hol van a gyártott darabok átlaga a tűréshatárokhoz képest, és mekkora a szórás? | A mért értékek eltéréséből mennyi adódik a mérőrendszerből, és mennyi a darabok közötti különbségből? |
+| Milyen adatok kellenek? | A gyártást jól jellemző, különálló darabok mérései. | Ugyanannak a tíz darabnak az ismételt mérései, a meghatározott kezelői sorrendben. |
+| Mi készül belőle? | DCL-mappánként egy Excel-riport. | A Rev. 4.1 változatban vizsgálatonként egy Excel-riport. |
 
 > [!IMPORTANT]
-> Ne használd ugyanazt az ismételt mérési DCL-készletet gyártási Cpk-vizsgálatnak. Egyetlen darab újramérései nem reprezentálják a darabok közötti gyártási változékonyságot; az eredmény túl kedvező lehet. A program nem ellenőrzi automatikusan a két adatállomány elkülönítését. A Cpk rekurzívan keres, ezért az R&R adatokat a Cpk gyökérmappáján kívül tárold.
+> Az R&R-hez gyűjtött ismételt méréseket ne használd fel gyártási Cpk-vizsgálathoz. Ugyanannak a darabnak a többszöri mérése nem mutatja meg a gyártott darabok közötti eltérést, így a Cpk túl kedvező lehet. A program nem választja szét automatikusan a kétféle adatot. A Cpk-program az almappákban is keres, ezért az R&R fájlokat a Cpk mappáján kívül tárold.
 
-## Telepítés
+### Cpk-sablonok
 
-A teljes eszközkészlethez Python 3.10 vagy újabb ajánlott (a wide konverter a `Path.write_text(newline=...)` paramétert használja); a builderek Python 3.9+ környezetre készültek.
+| Fájlnév | Változat |
+| --- | --- |
+| `base_Cpk_6sigma_EN.xlsx` | Angol, fix 6σ alapú számítás. |
+| `base_Cpk_configurable_target_EN.xlsx` | Angol, beállítható célérték. |
+| `base_Cpk_configurable_target_HU.xlsx` | Magyar, beállítható célérték. |
+
+Mindhárom sablon megtartja a negatív Cpk-értékeket. A riport a teljes minta szórásával számol, ezért a Cpk néven feltüntetett mutató Ppk jellegű. A számítás részleteit a [Cpk útmutató](README_CPK.md) mutatja be.
+
+### Gage R&R-sablonok
+
+| Fájlnév | Változat |
+| --- | --- |
+| `base_RR_6sigma_MSA4_A4_EMP_EN.xlsx` | Angol, 6σ, MSA4 és EMP. |
+| `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` | Magyar, 6σ, MSA4 és EMP. |
+| `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | Angol, beállítható célérték, MSA4 és EMP. |
+| `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | Magyar, beállítható célérték, MSA4 és EMP. |
+
+A mérési tervet és a számítási módokat a [Gage R&R útmutató](README_RANDR.md) ismerteti.
+
+## 2. Telepítés
+
+Az összes program használatához legalább Python 3.10 ajánlott. A riportkészítő programok Python 3.9 vagy újabb verzióra készültek; a wide konverter egyik fájlírási beállításához (`Path.write_text(newline=...)`) Python 3.10 szükséges.
 
 ```powershell
 python -m pip install openpyxl pandas lxml
-# Ha Windows EXE is szükséges:
+# Ha Windows alatt EXE-fájlt is szeretnél készíteni:
 python -m pip install pyinstaller
 ```
 
-A [templates.zip](templates.zip) archívumot bontsd ki. A programok nem olvasnak XLSX-et közvetlenül a ZIP-ből. A részletes lépéseket lásd az [Excel-sablonok](README_TEMPLATES.md) útmutatóban.
+A programok a már rendelkezésre álló `.xlsx` sablonokat használják. A sablonokat nem kell a riportok méretéhez kézzel átalakítani. Az alapértelmezett közös sablonmappa:
 
-Ajánlott helyi kiosztás (a mérési adatok külön könyvtárban):
+```text
+\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\current___dynamic
+```
+
+Ha nem adsz meg sablont, indításkor számozott menüből választhatsz. A keresés sorrendje: közös sablonmappa, a Python-program vagy az EXE saját mappája, majd annak `templates/` almappája. A menü megmutatja a megtalált fájlok teljes útvonalát; a `Q` megszakítja az indítást. A `--template PATH` kapcsolóval közvetlenül kiválasztható egy fájl, a `--template-dir PATH` pedig másik közös sablonmappát ad meg. A `--root` a mérési adatok mappája, nem a sablonoké. A programok közvetlenül ZIP-fájlból nem olvasnak sablont.
+
+A részleteket az [Excel-sablonok](README_TEMPLATES.md) útmutatóban találod.
+
+Javasolt mappaszerkezet:
 
 ```text
 ezmiez/
@@ -46,65 +75,85 @@ ezmiez/
   tolerance_config.json
   dcl_groupper_for_randr.py
   dcl_from_traceymain.py
-  dcl_from_wide_export_static.py  # a wide forrás helyi, .py kiterjesztésű neve
+  dcl_gen_from_wide(hvch_type).py
   ...
-  templates/                # kibontott XLSX-ek
+  templates/                # helyi Excel-sablonok (ha szükséges)
 C:/Measurements/
-  CPK/                      # önálló gyártási minták
+  CPK/                      # gyártott darabok mérései
   RR/raw/                   # ismételt mérések
-  RR/rr_rounds/             # rendezett R&R-körök
+  RR/rr_rounds/             # mérési körök szerint rendezett fájlok
 ```
 
-A rendező már Windows-kompatibilis néven szerepel a fájllistában. A wide konverter repository-neve jelenleg `dcl_gen_from_wide(hvch_type)` (nincs `.py` kiterjesztés); letöltéskor mentsd `dcl_from_wide_export_static.py` néven. Lásd a [wide útmutatót](README_WIDE_EXPORT.md).
+A wide konverter neve `dcl_gen_from_wide(hvch_type).py`. A zárójelek miatt PowerShellben az elérési útját tedd idézőjelek közé. Lásd a [wide export útmutatót](README_WIDE_EXPORT.md).
 
-## Programok
+## 3. Melyik program mire való?
 
-| Fájl | Feladat | Indítás |
+| Program | Feladat | Mikor kell indítani? |
 | --- | --- | --- |
-| [dcl_from_traceymain.py](dcl_from_traceymain.py) | Tracey XLSX átalakítása DCL-be, ha szükséges | Külön |
-| [dcl_gen_from_wide(hvch_type)](dcl_gen_from_wide%28hvch_type%29) | Horizontális HVCH XLSX, egy DCL soronként, abszolút MIN/MAX | Külön, statikus útvonalakkal |
-| [batch_mod_dcls.py](batch_mod_dcls.py) | Engedélyezett metaadat-javítás, előellenőrzéssel és mentéssel | Opcionális |
-| [dcl_checker_chromamain.py](dcl_checker_chromamain.py) | Optikai X/Y bontás, hiányjelzők kezelése | Szükség szerint |
-| [dcl_groupper_for_randr.py](dcl_groupper_for_randr.py) | R&R körmappák, eltérések interaktív kezelése és extra archívum | R&R előtt, ha a fájlok nincsenek rendezve |
-| [cpkmain.py](cpkmain.py) | Cpk-riport mappánként | Külön |
-| [rrmain.py](rrmain.py) | Rev. 4: egy R&R-riport, változó jellemzőszámmal | Külön |
-| [rr_layout.py](rr_layout.py) | R&R munkafüzet méretezése és hivatkozásainak kiterjesztése | Automatikus import; nem önálló program |
-| [tolerance_policy.py](tolerance_policy.py) | Mindkét builder közös specifikációkezelése | Automatikus import |
-| [tolerance_config.json](tolerance_config.json) | Jóváhagyott tűrésértelmezés konfigurációja | Külső adatfájl |
-| [cpk_measurement_audit.py](cpk_measurement_audit.py), [rr_measurement_audit.py](rr_measurement_audit.py) | Riportellenőrzés és külön megjelölt tesztmásolat | Opcionális |
+| [dcl_from_traceymain.py](dcl_from_traceymain.py) | Tracey Excel-export átalakítása DCL-fájlokká. | Ha ilyen Excel-exportból indulsz. |
+| [dcl_gen_from_wide(hvch_type).py](dcl_gen_from_wide%28hvch_type%29.py) | HVCH Excel-export: minden adatsorból egy DCL, abszolút MIN/MAX határokkal. | Külön, a forrás- és célmappa beállítása után. |
+| [batch_mod_dcls.py](batch_mod_dcls.py) | Engedélyezett kísérőadatok javítása, előzetes ellenőrzéssel és biztonsági mentéssel. | Szükség szerint. |
+| [dcl_checker_chromamain.py](dcl_checker_chromamain.py) | Optikai X/Y értékek szétválasztása, hiányjelzők kezelése. | Szükség szerint. |
+| [dcl_groupper_for_randr.py](dcl_groupper_for_randr.py) | R&R mérési körök rendezése, eltérések kezelése, többletfájlok elkülönítése. | R&R előtt, ha a fájlok még nincsenek rendezve. |
+| [cpkmain.py](cpkmain.py) | Cpk Excel-riport készítése mappánként. | Cpk-vizsgálathoz. |
+| [rrmain.py](rrmain.py) | Egy R&R Excel-riport készítése, a jellemzők számához igazodva. | R&R-vizsgálathoz. |
+| [rr_layout.py](rr_layout.py) | Az R&R munkafüzet méretének és hivatkozásainak igazítása. | Nem kell külön indítani. |
+| [tolerance_policy.py](tolerance_policy.py) | A két riportkészítő közös tűréshatár-kezelése. | Nem kell külön indítani. |
+| [tolerance_config.json](tolerance_config.json) | A jóváhagyott tűrésértelmezési beállítások. | Külső beállításfájl. |
+| [cpk_measurement_audit.py](cpk_measurement_audit.py), [rr_measurement_audit.py](rr_measurement_audit.py) | A riportok ellenőrzése és külön megjelölt tesztmásolat készítése. | Szükség szerint. |
 
-A [mailmain.py](mailmain.py) külön Windows/Office-automatizálás; nem része a mérési láncnak.
+A [mailmain.py](mailmain.py) külön Windows/Office-automatizálási program, nem része a mérési folyamatnak.
 
-## A forrásformátum kiválasztása
+## 4. Milyen formátumban vannak a mérési adatok?
 
-| Forrás | Előkészítés |
+| Kiindulási fájl | Teendő |
 | --- | --- |
-| Már rendelkezésre álló DCL | Nincs XLSX-konverzió |
-| Függőleges Tracey export | `dcl_from_traceymain.py`; `--input` nélkül a `src`-t tartalmazó fájlnév alapján |
-| Horizontális HVCH export, `név_MIN`, `név`, `név_MAX` | Wide konverter; a `SOURCE_EXCEL` és `OUTPUT_DIR` változókat állítsd be. A B oszlop adja a sorozatszámot, az E a mérési időt. |
+| DCL | Nincs szükség Excel-konverzióra. |
+| Függőleges Tracey Excel-export | Használd a `dcl_from_traceymain.py` programot. Ha nem adod meg a `--input` kapcsolót, a program a `src` szöveget tartalmazó fájlnevet keresi. |
+| Vízszintes HVCH Excel-export (`név_MIN`, `név`, `név_MAX`) | Használd a wide konvertert. Állítsd be a `SOURCE_EXCEL` és az `OUTPUT_DIR` változókat. A B oszlopban van a sorozatszám, az E oszlopban a mérés időpontja. |
 
-Az R&R rendező a wide konverzió után a fájlnévben megőrzött időbélyeg alapján rendezhető (interaktív 4. opció). A többlet az `extra/<darabhely>/` archívumba kerül, a hiányzó hely üres marad. A 10. kör kiegészítő adat, az `extra/` pedig a vizsgálatból kizárt mérések helye – a kettő nem azonos.
+Wide konverzió után az R&R rendező a fájlnévben megőrzött időpont szerint is tud rendezni (4. menüpont). A többletmérések az `extra/<darabhely>/` mappába kerülnek, a hiányzó mérés helye üres marad. A 10. mérési kör kiegészítő adatokat tartalmaz, az `extra/` mappa viszont a vizsgálatból kihagyott méréseket. A kettő nem ugyanaz.
 
-## Gyors indítás
+## 5. Gyors indítás
 
-A példákat a programok könyvtárából futtasd, a ténylegesen kibontott sablon elérési útjával:
+A parancsokat a programok mappájából futtasd. Az alábbi első és harmadik parancs megnyitja a sablonválasztó menüt. Az R&R ellenőrző módja (`--check`) nem készít munkafüzetet, és nem kér sablont.
 
 ```powershell
-python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_configurable_target_HU.xlsx
+python .\cpkmain.py --root "C:\Measurements\CPK"
 python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --check --no-pause
-python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --template .\templates\base_RR_6sigma_MSA4_A4_EMP_EN.xlsx
+python .\rrmain.py --root "C:\Measurements\RR\rr_rounds"
 ```
 
-A Rev. 4 R&R-ben az 50 jellemző a sablon eredeti mintakiosztása, nem riportkorlát. A `rr_layout.py` a referencia-DCL rekordjainak számához igazítja az öt munkalapot. A mérési terv továbbra is 90 R&R + 10 kiegészítő hely; a legacy számítások megmaradnak.
+A Rev. 4.1 R&R sablonokban az 50 jellemző az eredeti elrendezés része, nem felső korlát. Az `rr_layout.py` az öt munkalapot a referencia-DCL-ben található jellemzők számához igazítja. A mérési terv változatlan: 90 R&R mérési hely és 10 kiegészítő hely. A korábbi számítási módszerek is megmaradnak. Az R&R elrendezése 1000 jellemzőnél is használható, nem ez a modul felső korlátja. A Cpk-program legfeljebb 1000 jellemzőt és mappánként 200 mintát kezel. A Cpk eredmény- és mérési sorai szükség esetén az 1004. sorig bővülnek, a grafikonválasztóval és a meglévő feltételes formázással együtt. A sablonfájlok változatlanok maradnak.
 
-## Éles használat előtti ellenőrzés
+### 5.1. Eltérések a DCL-fájlok között
 
-A Python az adatokat és képleteket írja, nem helyettesíti az Excel számítási motorját. Megnyitás után ellenőrizd az újraszámolt eredményeket, a határértékeket, a kiválasztott jellemzőt, a nyomtatási képet és a CSV auditokat. A `sample dcl.dcl` egyetlen szerkezeti példa, nem teljes statisztikai vizsgálat.
+Ha az azonos helyen található jellemző névleges értéke, nyers alsó vagy felső határa eltér a fájlokban, vagy a tűréshatár számítása hibás, a két generátor alapesetben döntést kér. Nem kever össze eltérő tűréseket, és a következő jellemzők helyét sem tolja el.
 
-Az auditprogramok tesztmásolatai külön `_SYNTHETIC_TEST_ONLY` jelölést kapnak. Csak elkülönített szoftvertesztben használhatók, nem mérési bizonyítékként, termékfelszabadításhoz vagy éles importforrásként.
+| Válasz | Mit csinál a program? |
+| --- | --- |
+| `Y` vagy `I` | Folytatja, az érintett jellemző nyers adatait megtartja, de nem számol hozzá statisztikai eredményt. |
+| `S` vagy Enter | Kihagyja a jellemzőt, a helye üres marad. |
+| `N` | Megszakítja a futást. Az adott vizsgálathoz nem készül új riport, a már létező riportot nem írja felül. |
 
-## Verzióellenőrzés – 2026-12-14
+A döntések a `cpk_mismatch_audit.csv`, illetve az `rr_mismatch_audit.csv` fájlban követhetők vissza. A `--characteristic-mismatch ask` az alapértelmezés; az `include` és `skip` módok kérdés nélkül döntenek. A `--ignore-gravir-identifier` a felismert GRAVIR-azonosítókat automatikusan megtartja nyers adatként az `ask` módban. A jellemzők darabszámának, nevének, sorrendjének és mértékegységének ellenőrzése továbbra is szükséges: a program nem párosítja át automatikusan a sorokat.
 
-A megtekintett `main` forrásban a Rev. 4 builder egyetlen R&R fájlt készít, a rendező pedig már kezeli az extra archívumot és a fájlnévidőt. A builder azonban még a kör végére teszi az üres helyeket (`slots.extend(files + [None]*...)`), így közbenső hiánynál eltolódhat a darabsorrend. A hiányos vizsgálathoz a pozíciót megőrző builder szükséges. A Cpk builder továbbra is nullára korlátozza a negatív Cpk-t, miközben az audit számítása előjeles; automatikus `templates/` keresése sincs. Lásd a [sablonútmutatót](README_TEMPLATES.md#verzióegyezés).
+### 5.2. Nulla szélességű és hiányzó tűrés
 
-Az ellenőrzés forráskód- és dokumentáció-összevetés, nem új Excel-validálás. A pontos HEAD commit és a távoli ZIP bináris tartalma nem volt hozzáférhető. Egyes nyers Markdown nézetek régebbi verziót mutattak; a megtekintett mai repository-nézetre és a korábban átadott részletes dokumentációra épül ez a frissítés.
+Ha $USL=LSL$, mindkét generátor alapból megtartja a méréseket és a határokat, jelzi az esetet a limit-auditban, és folytatja a riport készítését. A nulla tűrésmezőből nem számít érvényes tűrésarányt. A Cpk képességmutatói üresek maradnak, az R&R-ben a tűréstől független mutatók a megfelelő mérési adatokból továbbra is kiszámíthatók. Külön, pozitív EMP-tűrésmező megadása esetén az arra épülő mutató külön értelmezendő. A `--strict-limits` szigorúbb ellenőrzéskor leállítja a riportkészítést a felülvizsgálandó tűrések miatt. A régi `--accept-inferred` kapcsoló megmaradt, de a nulla szélességű határok alapértelmezett megtartásához már egyik generátornál sem szükséges. A két kapcsoló nem használható együtt.
+
+A legutóbb egységesített sablonokban a határon belüli mérés zöld, a határon kívüli piros. A nem értékelhető, hiányzó vagy nulla szélességű tűrésű mérés szürke. Egy meglévő egyoldali határ alapján az egyedi mérés még értékelhető. Az R&R minősítés köztes tartománya sárga. A színezés nem helyettesíti a statisztikai ellenőrzést. A generált legacy VALEO és QS9000 eredményeket a program külön védi a hiányos, állandó és érvénytelen tűrésű adatokból származó félrevezető minősítések ellen.
+
+## 6. Mit ellenőrizz éles használat előtt?
+
+A Python-program beírja az adatokat és a képleteket, de nem helyettesíti az Excel számítását. Nyisd meg az elkészült fájlt Excelben, és ellenőrizd az újraszámolt eredményeket, a határértékeket, a kiválasztott jellemzőt, a nyomtatási képet és a CSV ellenőrző fájlokat.
+
+A `sample dcl.dcl` csak a DCL szerkezetét mutatja be, önmagában nem elegendő statisztikai vizsgálathoz.
+
+Az auditprogramok tesztmásolatait `_SYNTHETIC_TEST_ONLY` jelölés különbözteti meg. Az ellenőrzés eredményei, megjegyzései és a szimulált adatok kizárólag a `SYNTHETIC TEST AUDIT` munkalapra kerülnek. Az eredeti munkalapok, mérési értékek, képletek, megjegyzések és grafikonok változatlanok maradnak a másolatban is. A szimulált értékek nem helyettesítik az eredeti méréseket. A tesztmásolatokat csak elkülönített szoftverteszteléshez használd, ne mérési bizonyítékként, termékfelszabadításhoz vagy éles adatimporthoz.
+
+## 7. Fontos tudnivalók a frissítéshez
+
+- Az `rrmain.py` a `01.dcl`–`10.dcl` nevű fájloknál megtartja az egyes darabok helyét. Ha hiányzik például a `04.dcl`, az ötödik darab nem kerül a negyedik helyére. Hiányos vizsgálathoz a `--allow-incomplete` kapcsoló szükséges. A régi, nem sorszámozott fájlneveket csak teljes mérési kör esetén fogadja el rendezett sorrendben.
+- A `cpkmain.py` és az `rrmain.py` mellett tartsd meg a hozzájuk tartozó közös Python-modulokat. A módosított Python-fájlok nem frissítik automatikusan a korábban elkészített EXE-ket; azokat újra kell fordítani.
+- A riportok megnyitása után az Excel újraszámítása és a megjelenítés ellenőrzése továbbra is szükséges. A közös hálózati mappában elérhető sablonverziót is ellenőrizd, mert a program a kiválasztott fájl meglévő formázását használja.
