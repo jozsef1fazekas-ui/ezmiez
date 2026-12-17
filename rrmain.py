@@ -30,11 +30,8 @@ except ImportError as exc:
 ROOT = (Path(sys.executable) if getattr(sys, "frozen", False)
         else Path(__file__)).resolve().parent
 
-DEFAULT_TEMPLATE_NAME = "base_RR_6sigma_MSA4_A4_EMP_EN.xlsx"
-
-SHARED_TEMPLATE_DIR = Path(r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used")
-
-TEMPLATE_FILE = ROOT / DEFAULT_TEMPLATE_NAME
+SHARED_TEMPLATE_DIR = Path('\\\\nas1\\minbizt4\\!Felhasználók\\Fazekas\\cpk&randr\\to_be_used\\current___dynamic')
+TEMPLATE_NAMES = ('base_RR_6sigma_MSA4_A4_EMP_EN.xlsx', 'base_RR_6sigma_MSA4_A4_EMP_HU.xlsx', 'base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx', 'base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx')
 
 SHEET_NAME = "FICHIER DE MESU"
 RECAP_SHEET = "RECAPITULAT"
@@ -42,12 +39,55 @@ GRAPH_SHEET = "GRAPHIQUES MSA"
 EMP_INPUT_ROWS = (288, 320, 324)
 
 
-def default_template():
-    """Prefer the new local template, then its shared copy; never silently use an old base."""
-    for candidate in (TEMPLATE_FILE, ROOT / "templates" / DEFAULT_TEMPLATE_NAME):
-        if candidate.is_file():
-            return candidate
-    return SHARED_TEMPLATE_DIR / DEFAULT_TEMPLATE_NAME
+def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
+    """Select a BASE workbook once per run; NAS first, visible local fallback."""
+    def locate(name):
+        for folder in (template_dir, ROOT, ROOT / "templates"):
+            candidate = folder / name
+            try:
+                if candidate.is_file():
+                    return candidate.resolve()
+            except OSError:
+                continue
+        return None
+
+    if explicit is not None:
+        explicit = Path(explicit).expanduser()
+        # An explicit existing path wins. A bare supported filename also works.
+        if explicit.is_file():
+            selected = explicit.resolve()
+        elif explicit.parent == Path(".") and explicit.name in TEMPLATE_NAMES:
+            selected = locate(explicit.name)
+        else:
+            selected = None
+        if selected is None or selected.suffix.lower() != ".xlsx":
+            raise ValueError(f"Excel template not found: {explicit}")
+        print(f"Selected template: {selected}")
+        return selected
+
+    candidates = [locate(name) for name in TEMPLATE_NAMES]
+    print(f"\nTemplate directory: {template_dir}")
+    for i, (name, path) in enumerate(zip(TEMPLATE_NAMES, candidates), 1):
+        print(f"  {i}. {name}  [{path if path else 'NOT FOUND'}]")
+    if not any(candidates):
+        raise ValueError("No supported Excel templates found. Check the NAS connection, "
+                         "use --template-dir, or specify --template PATH.")
+    while True:
+        try:
+            answer = input("Select template number (Q = cancel): ").strip().casefold()
+        except (EOFError, OSError):
+            print("No template selected. Use --template for unattended execution.")
+            return None
+        if answer == "q":
+            print("Template selection cancelled; no report generated.")
+            return None
+        if answer in {str(i) for i in range(1, len(candidates) + 1)}:
+            selected = candidates[int(answer) - 1]
+            if selected is not None:
+                print(f"Selected template: {selected}")
+                return selected
+        print("Choose the number of an available template, or Q to cancel.")
+
 
 FOLDER_COUNT = 10
 FILES_PER_FOLDER = 10                 # 10 ordered parts per trial block; 10th block is extra
@@ -115,9 +155,36 @@ SPLIT_COORDINATE_PATTERN = re.compile(
     r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)_[XY]$", re.I
 )
 
+class ReviewCancelled(Exception):
+    """The user deliberately stopped generation; not a processing failure."""
+
+
+def choose_characteristic_action(mode):
+    """Continue safely, skip a row, or stop the run without a fatal error."""
+    if mode != "ask":
+        return mode
+    while True:
+        try:
+            answer = input(
+                "  Continue? [Y/I] Include raw only / [S] Skip characteristic / "
+                "[N] Stop run (Enter = Skip): "
+            ).strip().lower()
+        except (EOFError, OSError):
+            print("  Input unavailable; skipping reviewed characteristic.")
+            return "skip"
+        if answer in ("y", "yes", "i", "include"):
+            return "include"
+        if answer in ("", "s", "skip"):
+            return "skip"
+        if answer in ("n", "no", "q", "quit", "stop", "cancel"):
+            return "cancel"
+        print("  Enter Y, I, S or N.")
+
+
 def review_characteristic_mismatches(samples, signature_of, measurement_of,
-                                     gravir_predicate, auto_gravir, mode, audit_path):
-    """Review aligned metadata changes once per characteristic, never pool specs."""
+                                     gravir_predicate, auto_gravir, mode, audit_path,
+                                     validate_spec=None):
+    """Review aligned metadata changes and invalid specs once per characteristic."""
     reference_path, reference = samples[0]
     decisions = {}
     with audit_path.open("w", encoding="utf-8-sig", newline="") as fout:
@@ -125,7 +192,7 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
         writer.writerow(["index", "characteristic", "decision", "file",
                          "reference_file", "reference_nominal", "reference_lsl",
                          "reference_usl", "actual_nominal", "actual_lsl", "actual_usl",
-                         "raw_measurement", "metadata_differs"])
+                         "raw_measurement", "metadata_differs", "issue"])
         for idx, ref in enumerate(reference, 1):
             expected = signature_of(ref)
             observed = [(path, data[idx-1], signature_of(data[idx-1]))
@@ -135,39 +202,54 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
                 raise ValueError(f"Characteristic #{idx}: inconsistent name/order")
             differences = [(path, record, actual) for path, record, actual in observed
                            if actual != expected]
-            if not differences:
-                continue
-            path, _, actual = differences[0]
-            print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
-            print(f"  Reference ({reference_path}): {expected[1:]!r}")
-            print(f"  Example   ({path}): {actual[1:]!r}")
-            print(f"  {len(differences)}/{len(samples)} files differ in nominal or raw limits.")
+            if differences:
+                limit_differences = sum(actual[2:] != expected[2:]
+                                        for _, _, actual in observed)
+                issue = ("Inconsistent raw LSL/USL between DCLs" if limit_differences
+                         else "Inconsistent nominal between DCLs")
+                path, _, actual = differences[0]
+                # Prefer an actual limit mismatch in the example, if one exists.
+                if limit_differences:
+                    path, _, actual = next(item for item in differences
+                                           if item[2][2:] != expected[2:])
+                print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
+                print(f"  {issue}")
+                print(f"  Reference ({reference_path}): nominal={expected[1]!r}, "
+                      f"LSL={expected[2]!r}, USL={expected[3]!r}")
+                print(f"  Example   ({path}): nominal={actual[1]!r}, "
+                      f"LSL={actual[2]!r}, USL={actual[3]!r}")
+                print(f"  {len(differences)}/{len(samples)} files differ in nominal or raw limits; "
+                      f"{limit_differences} differ in raw LSL/USL.")
+            else:
+                if validate_spec is None:
+                    continue
+                try:
+                    validate_spec(ref, idx)
+                except ValueError as exc:
+                    # A characteristic-level specification error is recoverable
+                    # only by excluding this row from numerical evaluation.
+                    issue = f"Invalid specification: {exc}"
+                    print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
+                    print(f"  {issue}")
+                    print(f"  Reference ({reference_path}): nominal={expected[1]!r}, "
+                          f"LSL={expected[2]!r}, USL={expected[3]!r}")
+                else:
+                    continue
             print("  Include = raw text only (no numeric limits/statistics); Skip = blank position.")
-            if mode != "ask":
-                choice = mode
-            elif auto_gravir and all(gravir_predicate(record) for _, record, _ in observed):
+            if (mode == "ask" and differences and auto_gravir
+                    and all(gravir_predicate(record) for _, record, _ in observed)):
                 choice = "include"
             else:
-                while True:
-                    try:
-                        answer = input("  [I] Include raw only / [S] Skip (Enter = Skip): ").strip().lower()
-                    except (EOFError, OSError):
-                        print("  Input unavailable; skipping reviewed characteristics.")
-                        mode = "skip"
-                        answer = "s"
-                    if answer in ("i", "include"):
-                        choice = "include"
-                        break
-                    if answer in ("", "s", "skip"):
-                        choice = "skip"
-                        break
-                    print("  Enter I or S.")
+                choice = choose_characteristic_action(mode)
             decisions[idx] = choice
-            print(f"  [DECISION] #{idx}: {choice.upper()}; excluded from numeric analysis.")
             for path, record, actual in observed:
                 writer.writerow([idx, expected[0], choice.upper(), str(path),
                                  str(reference_path), *expected[1:], *actual[1:],
-                                 measurement_of(record), "YES" if actual != expected else "NO"])
+                                 measurement_of(record), "YES" if actual != expected else "NO", issue])
+            if choice == "cancel":
+                print(f"  [DECISION] #{idx}: STOP; see {audit_path.name}.")
+                raise ReviewCancelled(f"Stopped at characteristic #{idx} {expected[0]}")
+            print(f"  [DECISION] #{idx}: {choice.upper()}; excluded from numeric analysis.")
     if decisions:
         print(f"Characteristic mismatch audit: {audit_path.name}; "
               f"included raw: {sum(v == 'include' for v in decisions.values())}, "
@@ -381,7 +463,9 @@ def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=Non
         mismatch_audit_path = reference_path.parent / "rr_mismatch_audit.csv"
     mismatch_choices = review_characteristic_mismatches(
         aligned, lambda rec: rec.signature, lambda rec: rec.measurement,
-        is_gravir_identifier, ignore_gravir_identifier, mismatch_mode, mismatch_audit_path)
+        is_gravir_identifier, ignore_gravir_identifier, mismatch_mode, mismatch_audit_path,
+        validate_spec=lambda rec, index: classify_spec(
+            rec, index, policy, ignore_gravir_identifier=ignore_gravir_identifier))
     units = [set() for _ in reference]
     for path, data in aligned:
         for idx, (rec, ref) in enumerate(zip(data, reference), 1):
@@ -419,7 +503,7 @@ def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=Non
         try:
             if i in mismatch_choices:
                 choice = mismatch_choices[i]
-                spec = Spec("none", None, None, f"Metadata mismatch: {choice}; no numeric analysis")
+                spec = Spec("none", None, None, f"Metadata mismatch: {choice}; reviewed metadata or invalid specification; no numeric analysis")
                 classification = "categorical" if choice == "include" else "skipped"
             else:
                 spec, classification = classify_spec(
@@ -690,7 +774,8 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
         recap = wb[RECAP_SHEET]
         populate_report_header(recap, header)
         reviewed = {i for i in range(start, end)
-                    if specs[i].reason.startswith("Metadata mismatch:")}
+                    if specs[i].reason.startswith("Metadata mismatch:")
+                    or classifications[i] in ("categorical", "skipped")}
         for i in reviewed:
             col = FIRST_COL + i
             for row in ws.iter_rows(min_row=FIRST_ROW + FOLDER_COUNT*FILES_PER_FOLDER,
@@ -755,7 +840,12 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
     finally:
         wb.close()
     for staged, output in staged_files:
-        os.replace(staged, output)
+        try:
+            os.replace(staged, output)
+        except PermissionError as exc:
+            raise PermissionError(
+                f"Cannot replace {output}. Close the report in Excel and check write permissions. "
+                "The existing report was not replaced.") from exc
         print(f"Created: {output.name}")
     return outputs
 
@@ -765,8 +855,8 @@ def main(argv=None):
         raise RuntimeError("R&R dependencies could not be imported") from DEPENDENCY_ERROR
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--template", type=Path, default=None,
-                        help="BASE workbook path (default: 6sigma MSA4 EMP EN, local/templates then shared)")
+    parser.add_argument("--template", type=Path, help="BASE XLSX path or supported filename; omit for menu")
+    parser.add_argument("--template-dir", type=Path, default=SHARED_TEMPLATE_DIR, help="Directory containing BASE templates")
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches input root, then script/EXE directory")
     parser.add_argument("--allow-incomplete", action="store_true",
                         help="Allow missing samples in fixed part slots; missing core readings are preview only")
@@ -775,17 +865,24 @@ def main(argv=None):
     parser.add_argument("--ignore-gravir-identifier", action="store_true",
                         help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from numeric R&R")
     parser.add_argument("--characteristic-mismatch", choices=("ask", "include", "skip"),
-                        default="ask", help="Review aligned nominal/limit differences: ask (default), include raw text only, or skip the characteristic")
+                        default="ask", help="Review aligned nominal/limit differences and invalid specifications: ask (default; include raw, skip or stop), include raw text only, or skip the characteristic")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
     parser.add_argument("--check", action="store_true", help="Validate inputs and write audits without generating workbooks")
     args = parser.parse_args(argv)
     DEBUG = not args.quiet
     root = args.root.resolve()
-    template = (args.template if args.template is not None else default_template()).resolve()
     if not root.is_dir():
         raise FileNotFoundError(root)
     print("="*70 + "\nRR GENERATOR - ALL IN ONE\n" + "="*70)
+    template = None
+    if not args.check:
+        try:
+            template = select_template(args.template, args.template_dir)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        if template is None:
+            return []
     header = None if args.check else prompt_report_header()
     config = args.tolerance_config
     if config is None and not (root/"tolerance_config.json").exists():
@@ -810,6 +907,10 @@ def main(argv=None):
             slots, policy, ignore_gravir_identifier=args.ignore_gravir_identifier,
             gravir_audit=gravir_audit, mismatch_mode=args.characteristic_mismatch,
             mismatch_audit_path=root / "rr_mismatch_audit.csv")
+    except ReviewCancelled as exc:
+        print(f"[CANCELLED] {exc}. No new workbook generated; existing reports unchanged.")
+        print("Review decisions recorded in rr_mismatch_audit.csv.")
+        return []
     finally:
         if args.ignore_gravir_identifier:
             write_table(root / "rr_gravir_audit.csv", [

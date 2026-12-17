@@ -33,8 +33,13 @@ if getattr(sys, "frozen", False):
 else:
     ROOT = Path(__file__).resolve().parent
 
-BASE_CPK_FILE = Path(
-    r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\base_Cpk_configurable_target_EN.xlsx"
+SHARED_TEMPLATE_DIR = Path(
+    r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\current___dynamic"
+)
+TEMPLATE_NAMES = (
+    "base_Cpk_6sigma_EN.xlsx",
+    "base_Cpk_configurable_target_EN.xlsx",
+    "base_Cpk_configurable_target_HU.xlsx",
 )
 
 
@@ -48,17 +53,58 @@ MAX_CHARACTERISTICS = 996
 CHART_SHEET = "Characteristic chart"
 
 
-def default_template():
-    # Prefer the Hungarian deployment template beside the script/executable.
-    for name in ("base_Cpk_configurable_target_HU.xlsx",
-                 "base_Cpk_configurable_target_EN.xlsx",
-                 "base_Cpk_configurable_target.xlsx",
-                 "base_Cpk_6sigma_EN.xlsx"):
-        for folder in (ROOT, ROOT / "templates"):
+def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
+    """Select a BASE workbook once per run; NAS first, visible local fallback."""
+    template_dir = Path(template_dir).expanduser()
+
+    def locate(name):
+        for folder in (template_dir, ROOT, ROOT / "templates"):
             candidate = folder / name
-            if candidate.is_file():
-                return candidate
-    return BASE_CPK_FILE
+            try:
+                if candidate.is_file():
+                    return candidate.resolve()
+            except OSError:
+                continue
+        return None
+
+    if explicit is not None:
+        explicit = Path(explicit).expanduser()
+        # An explicit existing path wins. A bare supported filename also works.
+        if explicit.is_file():
+            selected = explicit.resolve()
+        elif explicit.parent == Path(".") and explicit.name in TEMPLATE_NAMES:
+            selected = locate(explicit.name)
+        else:
+            selected = None
+        if selected is None or selected.suffix.lower() != ".xlsx":
+            raise ValueError(f"Excel template not found: {explicit}")
+        print(f"Selected template: {selected}")
+        return selected
+
+    candidates = [locate(name) for name in TEMPLATE_NAMES]
+    print("\n" + "=" * 70 + "\nSELECT CPK TEMPLATE\n" + "=" * 70)
+    print(f"Template directory: {template_dir}")
+    for i, (name, path) in enumerate(zip(TEMPLATE_NAMES, candidates), 1):
+        print(f"  {i}. {name}  [{path if path else 'NOT FOUND'}]")
+    if not any(candidates):
+        raise ValueError("No supported Excel templates found. Check the NAS connection, "
+                         "use --template-dir, or specify --template PATH.")
+    while True:
+        try:
+            answer = input("Select template number (Q = cancel): ").strip().casefold()
+        except (EOFError, OSError):
+            print("No template selected. Use --template for unattended execution.")
+            return None
+        if answer == "q":
+            print("Template selection cancelled; no report generated.")
+            return None
+        if answer in {str(i) for i in range(1, len(candidates) + 1)}:
+            selected = candidates[int(answer) - 1]
+            if selected is not None:
+                print(f"Selected template: {selected}")
+                return selected
+        print("Choose the number of an available template, or Q to cancel.")
+
 
 
 def log(msg):
@@ -186,9 +232,36 @@ def read_dcl(file):
     return records
 
 
+class ReviewCancelled(Exception):
+    """The user deliberately stopped generation; not a processing failure."""
+
+
+def choose_characteristic_action(mode):
+    """Continue safely, skip a row, or stop the run without a fatal error."""
+    if mode != "ask":
+        return mode
+    while True:
+        try:
+            answer = input(
+                "  Continue? [Y/I] Include raw only / [S] Skip characteristic / "
+                "[N] Stop run (Enter = Skip): "
+            ).strip().lower()
+        except (EOFError, OSError):
+            print("  Input unavailable; skipping reviewed characteristic.")
+            return "skip"
+        if answer in ("y", "yes", "i", "include"):
+            return "include"
+        if answer in ("", "s", "skip"):
+            return "skip"
+        if answer in ("n", "no", "q", "quit", "stop", "cancel"):
+            return "cancel"
+        print("  Enter Y, I, S or N.")
+
+
 def review_characteristic_mismatches(samples, signature_of, measurement_of,
-                                     gravir_predicate, auto_gravir, mode, audit_path):
-    """Review aligned metadata changes once per characteristic, never pool specs."""
+                                     gravir_predicate, auto_gravir, mode, audit_path,
+                                     validate_spec=None):
+    """Review aligned metadata changes and invalid specs once per characteristic."""
     reference_path, reference = samples[0]
     decisions = {}
     with audit_path.open("w", encoding="utf-8-sig", newline="") as fout:
@@ -196,7 +269,7 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
         writer.writerow(["index", "characteristic", "decision", "file",
                          "reference_file", "reference_nominal", "reference_lsl",
                          "reference_usl", "actual_nominal", "actual_lsl", "actual_usl",
-                         "raw_measurement", "metadata_differs"])
+                         "raw_measurement", "metadata_differs", "issue"])
         for idx, ref in enumerate(reference, 1):
             expected = signature_of(ref)
             observed = [(path, data[idx-1], signature_of(data[idx-1]))
@@ -206,39 +279,54 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
                 raise ValueError(f"Characteristic #{idx}: inconsistent name/order")
             differences = [(path, record, actual) for path, record, actual in observed
                            if actual != expected]
-            if not differences:
-                continue
-            path, _, actual = differences[0]
-            print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
-            print(f"  Reference ({reference_path}): {expected[1:]!r}")
-            print(f"  Example   ({path}): {actual[1:]!r}")
-            print(f"  {len(differences)}/{len(samples)} files differ in nominal or raw limits.")
+            if differences:
+                limit_differences = sum(actual[2:] != expected[2:]
+                                        for _, _, actual in observed)
+                issue = ("Inconsistent raw LSL/USL between DCLs" if limit_differences
+                         else "Inconsistent nominal between DCLs")
+                path, _, actual = differences[0]
+                # Prefer an actual limit mismatch in the example, if one exists.
+                if limit_differences:
+                    path, _, actual = next(item for item in differences
+                                           if item[2][2:] != expected[2:])
+                print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
+                print(f"  {issue}")
+                print(f"  Reference ({reference_path}): nominal={expected[1]!r}, "
+                      f"LSL={expected[2]!r}, USL={expected[3]!r}")
+                print(f"  Example   ({path}): nominal={actual[1]!r}, "
+                      f"LSL={actual[2]!r}, USL={actual[3]!r}")
+                print(f"  {len(differences)}/{len(samples)} files differ in nominal or raw limits; "
+                      f"{limit_differences} differ in raw LSL/USL.")
+            else:
+                if validate_spec is None:
+                    continue
+                try:
+                    validate_spec(ref, idx)
+                except ValueError as exc:
+                    # A characteristic-level specification error is recoverable
+                    # only by excluding this row from numerical evaluation.
+                    issue = f"Invalid specification: {exc}"
+                    print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
+                    print(f"  {issue}")
+                    print(f"  Reference ({reference_path}): nominal={expected[1]!r}, "
+                          f"LSL={expected[2]!r}, USL={expected[3]!r}")
+                else:
+                    continue
             print("  Include = raw text only (no numeric limits/statistics); Skip = blank position.")
-            if mode != "ask":
-                choice = mode
-            elif auto_gravir and all(gravir_predicate(record) for _, record, _ in observed):
+            if (mode == "ask" and differences and auto_gravir
+                    and all(gravir_predicate(record) for _, record, _ in observed)):
                 choice = "include"
             else:
-                while True:
-                    try:
-                        answer = input("  [I] Include raw only / [S] Skip (Enter = Skip): ").strip().lower()
-                    except (EOFError, OSError):
-                        print("  Input unavailable; skipping reviewed characteristics.")
-                        mode = "skip"
-                        answer = "s"
-                    if answer in ("i", "include"):
-                        choice = "include"
-                        break
-                    if answer in ("", "s", "skip"):
-                        choice = "skip"
-                        break
-                    print("  Enter I or S.")
+                choice = choose_characteristic_action(mode)
             decisions[idx] = choice
-            print(f"  [DECISION] #{idx}: {choice.upper()}; excluded from numeric analysis.")
             for path, record, actual in observed:
                 writer.writerow([idx, expected[0], choice.upper(), str(path),
                                  str(reference_path), *expected[1:], *actual[1:],
-                                 measurement_of(record), "YES" if actual != expected else "NO"])
+                                 measurement_of(record), "YES" if actual != expected else "NO", issue])
+            if choice == "cancel":
+                print(f"  [DECISION] #{idx}: STOP; see {audit_path.name}.")
+                raise ReviewCancelled(f"Stopped at characteristic #{idx} {expected[0]}")
+            print(f"  [DECISION] #{idx}: {choice.upper()}; excluded from numeric analysis.")
     if decisions:
         print(f"Characteristic mismatch audit: {audit_path.name}; "
               f"included raw: {sum(v == 'include' for v in decisions.values())}, "
@@ -446,9 +534,15 @@ def configure_report(wb, ws, limits_data, merged_data, excluded_rows, last_row):
         del ws.conditional_formatting[key]
     except KeyError:
         pass
-    ws.conditional_formatting.add(key, FormulaRule(
-        formula=[f'AND(ISNUMBER(B5),ISNUMBER({threshold}),{threshold}>0,B5<{threshold})'],
-        fill=PatternFill("solid", fgColor="FFC7CE"), font=Font(color="9C0006")))
+    # Preserve the three result states even when the BASE used older rules.
+    for formula, fill_color, font_color in (
+        (f'IFERROR(AND($M5<>"",ISNUMBER(B5),ISNUMBER({threshold}),{threshold}>0,B5<{threshold}),FALSE)', "FFFFC7CE", "FF9C0006"),
+        (f'IFERROR(AND($M5<>"",ISNUMBER(B5),ISNUMBER({threshold}),{threshold}>0,B5>={threshold}),FALSE)', "FFE2F0D9", "FF375623"),
+        (f'AND($M5<>"",IFERROR(OR(NOT(ISNUMBER(B5)),NOT(ISNUMBER({threshold})),{threshold}<=0),TRUE))', "FFE7E6E6", "FF595959"),
+    ):
+        ws.conditional_formatting.add(key, FormulaRule(
+            formula=[formula], fill=PatternFill("solid", fgColor=fill_color),
+            font=Font(color=font_color), stopIfTrue=True))
     for sheet, area, height in ((graph, "A1:L31", 1), (ws, f"A1:L{last_row}", 0)):
         sheet.print_area = area
         sheet.sheet_properties.pageSetUpPr.fitToPage = True
@@ -477,7 +571,8 @@ def main(argv=None):
         raise RuntimeError("Cpk dependencies could not be imported") from DEPENDENCY_ERROR
     parser = argparse.ArgumentParser(description="DCL to Cpk builder; processes the root and all subfolders independently")
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--template", type=Path, default=default_template())
+    parser.add_argument("--template", type=Path, help="BASE XLSX path or supported filename; omit for menu")
+    parser.add_argument("--template-dir", type=Path, default=SHARED_TEMPLATE_DIR, help="Directory containing BASE templates")
     parser.add_argument("--tolerance-config", type=Path, help="Shared tolerance JSON; searches each folder, then scan root, then script/EXE directory")
     review_options = parser.add_mutually_exclusive_group()
     review_options.add_argument("--accept-inferred", action="store_true",
@@ -487,7 +582,7 @@ def main(argv=None):
     parser.add_argument("--ignore-gravir-identifier", action="store_true",
                         help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from capability")
     parser.add_argument("--characteristic-mismatch", choices=("ask", "include", "skip"),
-                        default="ask", help="Review aligned nominal/limit differences: ask (default), include raw text only, or skip the characteristic")
+                        default="ask", help="Review aligned nominal/limit differences and invalid specifications: ask (default; include, skip or stop), include raw text only, or skip the characteristic")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
     args = parser.parse_args(argv)
@@ -495,6 +590,12 @@ def main(argv=None):
     root = args.root.resolve()
     if not root.is_dir():
         raise FileNotFoundError(root)
+    try:
+        args.template = select_template(args.template, args.template_dir)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    if args.template is None:
+        return
     # Each directory is an independent Cpk data set (root first, then descendants).
     scan_root = root
     found = 0
@@ -516,6 +617,11 @@ def main(argv=None):
         try:
             generate_folder(args, folder, scan_root)
             completed += 1
+        except ReviewCancelled as exc:
+            print(f"[CANCELLED] {folder}: {exc}")
+            print("No new report was generated for this folder; any existing report is unchanged.")
+            print(f"Folder summary: {completed}/{found} generated successfully before cancellation.")
+            return
         except Exception as exc:
             failures.append(f"{folder}: {exc}")
             print(f"[ERROR] {folder}: {exc}")
@@ -606,7 +712,9 @@ def generate_folder(args, root, scan_root):
     mismatch_choices = review_characteristic_mismatches(
         aligned, signature, lambda rec: rec[2], is_gravir_identifier,
         args.ignore_gravir_identifier, args.characteristic_mismatch,
-        root / "cpk_mismatch_audit.csv")
+        root / "cpk_mismatch_audit.csv",
+        validate_spec=lambda record, index: non_measurement_spec(
+            record, index, policy, args.ignore_gravir_identifier))
     accepted_files = []
     all_measurements = []
     units = [set() for _ in reference]
@@ -675,7 +783,7 @@ def generate_folder(args, root, scan_root):
         try:
             if idx + 1 in mismatch_choices:
                 choice = mismatch_choices[idx+1]
-                spec = Spec("none", None, None, f"Metadata mismatch: {choice}; no numeric analysis")
+                spec = Spec("none", None, None, f"Characteristic review: {choice}; no numeric analysis (cpk_mismatch_audit.csv)")
                 classification = "categorical" if choice == "include" else "skipped"
             else:
                 spec, classification = non_measurement_spec(
@@ -849,7 +957,13 @@ def generate_folder(args, root, scan_root):
         fd, temp_name = tempfile.mkstemp(prefix="cpk_stage_", suffix=".xlsx", dir=root)
         os.close(fd)
         wb.save(temp_name)
-        os.replace(temp_name, output_cpk_file)
+        try:
+            os.replace(temp_name, output_cpk_file)
+        except PermissionError as exc:
+            raise PermissionError(
+                f"Cannot replace {output_cpk_file}. Close it in Excel, check write "
+                "permissions, and run again. The existing report was not replaced."
+            ) from exc
     finally:
         try:
             wb.close()
