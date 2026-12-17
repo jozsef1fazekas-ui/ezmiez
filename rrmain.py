@@ -115,6 +115,66 @@ SPLIT_COORDINATE_PATTERN = re.compile(
     r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)_[XY]$", re.I
 )
 
+def review_characteristic_mismatches(samples, signature_of, measurement_of,
+                                     gravir_predicate, auto_gravir, mode, audit_path):
+    """Review aligned metadata changes once per characteristic, never pool specs."""
+    reference_path, reference = samples[0]
+    decisions = {}
+    with audit_path.open("w", encoding="utf-8-sig", newline="") as fout:
+        writer = csv.writer(fout)
+        writer.writerow(["index", "characteristic", "decision", "file",
+                         "reference_file", "reference_nominal", "reference_lsl",
+                         "reference_usl", "actual_nominal", "actual_lsl", "actual_usl",
+                         "raw_measurement", "metadata_differs"])
+        for idx, ref in enumerate(reference, 1):
+            expected = signature_of(ref)
+            observed = [(path, data[idx-1], signature_of(data[idx-1]))
+                        for path, data in samples]
+            # Callers validate names, ordering and counts before this review.
+            if any(actual[0] != expected[0] for _, _, actual in observed):
+                raise ValueError(f"Characteristic #{idx}: inconsistent name/order")
+            differences = [(path, record, actual) for path, record, actual in observed
+                           if actual != expected]
+            if not differences:
+                continue
+            path, _, actual = differences[0]
+            print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
+            print(f"  Reference ({reference_path}): {expected[1:]!r}")
+            print(f"  Example   ({path}): {actual[1:]!r}")
+            print(f"  {len(differences)}/{len(samples)} files differ in nominal or raw limits.")
+            print("  Include = raw text only (no numeric limits/statistics); Skip = blank position.")
+            if mode != "ask":
+                choice = mode
+            elif auto_gravir and all(gravir_predicate(record) for _, record, _ in observed):
+                choice = "include"
+            else:
+                while True:
+                    try:
+                        answer = input("  [I] Include raw only / [S] Skip (Enter = Skip): ").strip().lower()
+                    except (EOFError, OSError):
+                        print("  Input unavailable; skipping reviewed characteristics.")
+                        mode = "skip"
+                        answer = "s"
+                    if answer in ("i", "include"):
+                        choice = "include"
+                        break
+                    if answer in ("", "s", "skip"):
+                        choice = "skip"
+                        break
+                    print("  Enter I or S.")
+            decisions[idx] = choice
+            print(f"  [DECISION] #{idx}: {choice.upper()}; excluded from numeric analysis.")
+            for path, record, actual in observed:
+                writer.writerow([idx, expected[0], choice.upper(), str(path),
+                                 str(reference_path), *expected[1:], *actual[1:],
+                                 measurement_of(record), "YES" if actual != expected else "NO"])
+    if decisions:
+        print(f"Characteristic mismatch audit: {audit_path.name}; "
+              f"included raw: {sum(v == 'include' for v in decisions.values())}, "
+              f"skipped: {sum(v == 'skip' for v in decisions.values())}")
+    return decisions
+
+
 def is_gravir_identifier(rec):
     """Recognize the same GRAVIR text identifier as the Cpk builder."""
     return (rec.name == "[GRAVIR]" and rec.lower == rec.upper == "0"
@@ -292,11 +352,12 @@ def discover(root, allow_incomplete):
         raise ValueError("No DCL files found in numbered folders 1..10")
     return slots
 
-def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=None):
+def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=None,
+            mismatch_mode="ask", mismatch_audit_path=None):
     reference = None
     reference_path = None
     parsed = []
-    units = []
+    aligned = []
     for path in slots:
         if path is None:
             parsed.append(None)
@@ -305,25 +366,34 @@ def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=Non
         if reference is None:
             reference, reference_path = data, path
             print(f"Reference DCL: {path}")
-            units = [set() for _ in reference]
         if len(data) != len(reference):
             raise ValueError(f"{path}: {len(data)} tests, expected {len(reference)} "
                              f"from {reference_path}; no padding or shifting of tests")
         for idx, (rec, ref) in enumerate(zip(data, reference), 1):
+            if rec.name != ref.name:
+                raise ValueError(f"{path}: characteristic #{idx} name/order mismatch\n"
+                                 f"Expected {ref.signature!r}\nFound {rec.signature!r}")
+        parsed.append(data)
+        aligned.append((path, data))
+    if not aligned:
+        raise ValueError("No DCL measurements")
+    if mismatch_audit_path is None:
+        mismatch_audit_path = reference_path.parent / "rr_mismatch_audit.csv"
+    mismatch_choices = review_characteristic_mismatches(
+        aligned, lambda rec: rec.signature, lambda rec: rec.measurement,
+        is_gravir_identifier, ignore_gravir_identifier, mismatch_mode, mismatch_audit_path)
+    units = [set() for _ in reference]
+    for path, data in aligned:
+        for idx, (rec, ref) in enumerate(zip(data, reference), 1):
             gravir = (ignore_gravir_identifier and is_gravir_identifier(rec)
                       and is_gravir_identifier(ref))
-            if rec.signature != ref.signature:
-                if not gravir:
-                    raise ValueError(f"{path}: characteristic #{idx} mismatch\n"
-                                     f"Expected {ref.signature!r}\nFound {rec.signature!r}")
-                print(f"[ACCEPT] {path}: characteristic #{idx} [GRAVIR] identifier differs: "
-                      f"{ref.nominal!r} -> {rec.nominal!r}")
-                if gravir_audit is not None:
+            if idx in mismatch_choices or gravir:
+                if (gravir and rec.signature != ref.signature and gravir_audit is not None
+                        and mismatch_choices.get(idx) == "include"):
                     gravir_audit.append([str(path), idx, rec.name, str(reference_path),
                                          ref.nominal, rec.nominal, rec.measurement,
                                          rec.lower, rec.upper])
-            if gravir:
-                continue  # Identifier text is not a measurement with a unit.
+                continue
             _, unit = scalar(rec.measurement)
             _, nom_unit = scalar(rec.nominal)
             if unit:
@@ -333,27 +403,33 @@ def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=Non
             if len(units[idx-1]) > 1:
                 raise ValueError(f"{path}: #{idx} {rec.name}: conflicting units "
                                  f"{sorted(units[idx-1])}; normalize at source")
-        parsed.append(data)
         log(f"{path.parent.name}/{path.name}: {len(data)} records validated")
-    raw = [[data[i].measurement if data is not None else ""
+    raw = [[data[i].measurement if data is not None and mismatch_choices.get(i+1) != "skip" else ""
             for data in parsed] for i in range(len(reference))]
     values = [
-        [x if x else None for x in row]
-        if ignore_gravir_identifier and is_gravir_identifier(rec)
+        [None] * len(row) if mismatch_choices.get(i) == "skip"
+        else [x if x else None for x in row]
+        if (mismatch_choices.get(i) == "include" or (ignore_gravir_identifier and is_gravir_identifier(rec)))
         else [measurement(x) for x in row]
-        for rec, row in zip(reference, raw)
+        for i, (rec, row) in enumerate(zip(reference, raw), 1)
     ]
     specs = []
     classifications = []
     for i, rec in enumerate(reference, 1):
         try:
-            spec, classification = classify_spec(
-                rec, i, policy, ignore_gravir_identifier=ignore_gravir_identifier)
+            if i in mismatch_choices:
+                choice = mismatch_choices[i]
+                spec = Spec("none", None, None, f"Metadata mismatch: {choice}; no numeric analysis")
+                classification = "categorical" if choice == "include" else "skipped"
+            else:
+                spec, classification = classify_spec(
+                    rec, i, policy, ignore_gravir_identifier=ignore_gravir_identifier)
             specs.append(spec)
             classifications.append(classification)
         except ValueError as e:
             raise ValueError(f"Characteristic #{i} {rec.name}: {e}") from e
     return reference, raw, values, specs, classifications
+
 
 def write_audit(root, slots, records, specs):
     write_table(root/"rr_sources.csv", [
@@ -380,7 +456,11 @@ def write_characteristic_audit(root, records, values, specs, classifications, sl
         supp_numeric = sum(isinstance(vals[j], (int, float)) for j in supplementary)
         core_status = "COMPLETE_NUMERIC" if core_numeric == CORE_SLOTS else "INCOMPLETE_OR_NONNUMERIC"
         supp_status = "COMPLETE_NUMERIC" if supp_numeric == supplementary_slots else "INCOMPLETE_OR_NONNUMERIC"
-        if kind in ("process", "categorical"):
+        if kind == "skipped":
+            status = "SKIPPED_BY_REVIEW"
+        elif kind == "categorical" and spec.reason.startswith("Metadata mismatch:"):
+            status = "INCLUDED_RAW_ONLY"
+        elif kind in ("process", "categorical"):
             status = "EXCLUDED_NONMEASUREMENT"
         elif core_status != "COMPLETE_NUMERIC":
             status = "INCOMPLETE_OR_NONNUMERIC"
@@ -423,11 +503,12 @@ def write_intermediates(root, records, raw, specs):
             a, b = j*FILES_PER_FOLDER, (j+1)*FILES_PER_FOLDER
             write_table(folder/"output_multi_col.txt", (row[a:b] for row in raw))
 
-def resolved_units(records, raw, ignore_gravir_identifier=False):
+def resolved_units(records, raw, ignore_gravir_identifier=False, classifications=None):
     """Resolve units from actual readings and nominal values; no unit conversion."""
     result = []
-    for rec, readings in zip(records, raw):
-        if ignore_gravir_identifier and is_gravir_identifier(rec):
+    for i, (rec, readings) in enumerate(zip(records, raw)):
+        if ((classifications is not None and classifications[i] in ("categorical", "skipped"))
+                or (ignore_gravir_identifier and is_gravir_identifier(rec))):
             result.append(None)
             continue
         units = {unit for value in (rec.nominal, *readings)
@@ -591,6 +672,8 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
             for r in clear_rows:
                 ws.cell(r,c).value = None
         for c, i in enumerate(range(start,end), FIRST_COL):
+            if classifications[i] == "skipped":
+                continue  # Already blanked; preserve the original column index.
             spec = specs[i]
             for r, v in enumerate((records[i].name, spec.lsl, spec.usl, units[i]), 1):
                 set_cell(ws, r, c, v)
@@ -606,16 +689,43 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
         # Number recap rows by global characteristic position.
         recap = wb[RECAP_SHEET]
         populate_report_header(recap, header)
+        reviewed = {i for i in range(start, end)
+                    if specs[i].reason.startswith("Metadata mismatch:")}
+        for i in reviewed:
+            col = FIRST_COL + i
+            for row in ws.iter_rows(min_row=FIRST_ROW + FOLDER_COUNT*FILES_PER_FOLDER,
+                                    max_row=ws.max_row, min_col=col, max_col=col):
+                for cell in row:
+                    if cell.data_type == "f":
+                        cell.value = None
+            for name, stride in (("CAPA VALEO", 40), ("CAPA QS9000", 20)):
+                legacy = wb[name]
+                for row in legacy.iter_rows(min_row=i*stride+1, max_row=(i+1)*stride):
+                    for cell in row:
+                        if cell.data_type == "f":
+                            cell.value = None
+            for col in range(1, 13):
+                recap.cell(8+i, col).value = None
+            if classifications[i] != "skipped":
+                set_cell(recap, 8+i, 1, records[i].name)
+                set_cell(recap, 8+i, 12, "CSAK NYERS ADAT" if graph["A3"].value == "Jellemző"
+                         else "RAW DATA ONLY")
+            # Keep the fixed helper position but do not offer it as a chart item.
+            graph.cell(5+i, 18).value = None
         for offset in range(end):
             recap.cell(8 + offset, 13).value = (
-                start + offset + 1 if start + offset < end else None)
+                start + offset + 1 if start + offset < end and classifications[start+offset] != "skipped" else None)
 
         # Select the first complete numeric characteristic, or the first imported one.
         candidates = [i for i in range(start, end)
-                      if classifications[i] not in ("process", "categorical")
+                      if classifications[i] not in ("process", "categorical", "skipped")
                       and all(isinstance(v, (int, float)) for v in values[i][:CORE_SLOTS])]
-        selected = candidates[0] if candidates else start
-        set_cell(graph, 3, 2, f"{selected-start+1:02d} | {records[selected].name}")
+        selected = candidates[0] if candidates else next(
+            (i for i in range(start, end) if i not in reviewed and classifications[i] != "skipped"), None)
+        if selected is None:
+            graph.cell(3, 2).value = None
+        else:
+            set_cell(graph, 3, 2, f"{selected-start+1:02d} | {records[selected].name}")
         # Generated report names occupy contiguous positions. Exclude unused trailing slots.
         for validation in graph.data_validations.dataValidation:
             if str(validation.sqref) == "B3" and validation.type == "list":
@@ -664,6 +774,8 @@ def main(argv=None):
                         help="Retain intentional zero-width specifications after reviewing audit")
     parser.add_argument("--ignore-gravir-identifier", action="store_true",
                         help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from numeric R&R")
+    parser.add_argument("--characteristic-mismatch", choices=("ask", "include", "skip"),
+                        default="ask", help="Review aligned nominal/limit differences: ask (default), include raw text only, or skip the characteristic")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
     parser.add_argument("--check", action="store_true", help="Validate inputs and write audits without generating workbooks")
@@ -696,7 +808,8 @@ def main(argv=None):
     try:
         records, raw, values, specs, classifications = collect(
             slots, policy, ignore_gravir_identifier=args.ignore_gravir_identifier,
-            gravir_audit=gravir_audit)
+            gravir_audit=gravir_audit, mismatch_mode=args.characteristic_mismatch,
+            mismatch_audit_path=root / "rr_mismatch_audit.csv")
     finally:
         if args.ignore_gravir_identifier:
             write_table(root / "rr_gravir_audit.csv", [
@@ -708,12 +821,13 @@ def main(argv=None):
             print(f"GRAVIR differences allowed during validation: {len(gravir_audit)} "
                   "(rr_gravir_audit.csv)")
     check_count(len(records))
-    units = resolved_units(records, raw, ignore_gravir_identifier=args.ignore_gravir_identifier)
+    units = resolved_units(records, raw, ignore_gravir_identifier=args.ignore_gravir_identifier,
+                           classifications=classifications)
     write_audit(root, slots, records, specs)
     audit_rows = write_characteristic_audit(
         root, records, values, specs, classifications, slots,
         header.product_name if header else None)
-    for kind in ("process", "categorical", "coordinate"):
+    for kind in ("process", "categorical", "coordinate", "skipped"):
         print(f"{kind.capitalize()} characteristics: {classifications.count(kind)}")
     print("Characteristic eligibility audit: rr_characteristic_audit.csv")
     if any(k in ("process", "categorical") for k in classifications):

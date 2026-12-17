@@ -186,6 +186,66 @@ def read_dcl(file):
     return records
 
 
+def review_characteristic_mismatches(samples, signature_of, measurement_of,
+                                     gravir_predicate, auto_gravir, mode, audit_path):
+    """Review aligned metadata changes once per characteristic, never pool specs."""
+    reference_path, reference = samples[0]
+    decisions = {}
+    with audit_path.open("w", encoding="utf-8-sig", newline="") as fout:
+        writer = csv.writer(fout)
+        writer.writerow(["index", "characteristic", "decision", "file",
+                         "reference_file", "reference_nominal", "reference_lsl",
+                         "reference_usl", "actual_nominal", "actual_lsl", "actual_usl",
+                         "raw_measurement", "metadata_differs"])
+        for idx, ref in enumerate(reference, 1):
+            expected = signature_of(ref)
+            observed = [(path, data[idx-1], signature_of(data[idx-1]))
+                        for path, data in samples]
+            # Callers validate names, ordering and counts before this review.
+            if any(actual[0] != expected[0] for _, _, actual in observed):
+                raise ValueError(f"Characteristic #{idx}: inconsistent name/order")
+            differences = [(path, record, actual) for path, record, actual in observed
+                           if actual != expected]
+            if not differences:
+                continue
+            path, _, actual = differences[0]
+            print(f"\n[REVIEW] Characteristic #{idx}: {expected[0]}")
+            print(f"  Reference ({reference_path}): {expected[1:]!r}")
+            print(f"  Example   ({path}): {actual[1:]!r}")
+            print(f"  {len(differences)}/{len(samples)} files differ in nominal or raw limits.")
+            print("  Include = raw text only (no numeric limits/statistics); Skip = blank position.")
+            if mode != "ask":
+                choice = mode
+            elif auto_gravir and all(gravir_predicate(record) for _, record, _ in observed):
+                choice = "include"
+            else:
+                while True:
+                    try:
+                        answer = input("  [I] Include raw only / [S] Skip (Enter = Skip): ").strip().lower()
+                    except (EOFError, OSError):
+                        print("  Input unavailable; skipping reviewed characteristics.")
+                        mode = "skip"
+                        answer = "s"
+                    if answer in ("i", "include"):
+                        choice = "include"
+                        break
+                    if answer in ("", "s", "skip"):
+                        choice = "skip"
+                        break
+                    print("  Enter I or S.")
+            decisions[idx] = choice
+            print(f"  [DECISION] #{idx}: {choice.upper()}; excluded from numeric analysis.")
+            for path, record, actual in observed:
+                writer.writerow([idx, expected[0], choice.upper(), str(path),
+                                 str(reference_path), *expected[1:], *actual[1:],
+                                 measurement_of(record), "YES" if actual != expected else "NO"])
+    if decisions:
+        print(f"Characteristic mismatch audit: {audit_path.name}; "
+              f"included raw: {sum(v == 'include' for v in decisions.values())}, "
+              f"skipped: {sum(v == 'skip' for v in decisions.values())}")
+    return decisions
+
+
 def is_gravir_identifier(record):
     """Recognize the observed GRAVIR text identifier with placeholder limits."""
     _, name, _, nominal, lower, upper = record
@@ -426,6 +486,8 @@ def main(argv=None):
                                 help="Stop workbook generation when any specification requires review")
     parser.add_argument("--ignore-gravir-identifier", action="store_true",
                         help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from capability")
+    parser.add_argument("--characteristic-mismatch", choices=("ask", "include", "skip"),
+                        default="ask", help="Review aligned nominal/limit differences: ask (default), include raw text only, or skip the characteristic")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
     args = parser.parse_args(argv)
@@ -516,52 +578,45 @@ def generate_folder(args, root, scan_root):
     if not dcl_files:
         raise ValueError(f"No DCL files found directly in {input_folder}")
 
-    # The first DCL in the existing filename sort order is authoritative.
-    # Exclude entire incompatible samples, never mix or overwrite their specs.
+    # Validate file structure first; only aligned samples are eligible for review.
     reference_file = dcl_files[0]
     reference = read_dcl(reference_file)
     expected = [signature(r) for r in reference]
     print(f"Reference DCL: {reference_file.name}")
-    accepted_files = []
-    all_measurements = []
-    units = [set() for _ in reference]
+    aligned = []
     audit = []
     for file in dcl_files:
         records = reference if file == reference_file else read_dcl(file)
         if len(records) != len(reference):
-            reason = (f"Record count differs: expected {len(reference)}, "
-                      f"actual {len(records)}")
+            reason = f"Record count differs: expected {len(reference)}, actual {len(records)}"
             audit.append((file.name, "REJECTED", reference_file.name,
                           len(records), "", "", "", "", reason))
             print(f"[SKIP] {file.name}: {reason}")
             continue
-
+        wrong_names = [(i, exp, signature(rec)) for i, (rec, exp)
+                       in enumerate(zip(records, expected), 1) if rec[1] != exp[0]]
+        if wrong_names:
+            i, exp, actual = wrong_names[0]
+            reason = "Characteristic name/order differs; no automatic realignment"
+            audit.append((file.name, "REJECTED", reference_file.name, len(records),
+                          len(wrong_names), i, repr(exp), repr(actual), reason))
+            print(f"[SKIP] {file.name}: record {i}: {reason}")
+            continue
+        aligned.append((file, records))
+    mismatch_choices = review_characteristic_mismatches(
+        aligned, signature, lambda rec: rec[2], is_gravir_identifier,
+        args.ignore_gravir_identifier, args.characteristic_mismatch,
+        root / "cpk_mismatch_audit.csv")
+    accepted_files = []
+    all_measurements = []
+    units = [set() for _ in reference]
+    for file, records in aligned:
         differences = [(i, exp, signature(record))
                        for i, (record, exp) in enumerate(zip(records, expected), 1)
                        if signature(record) != exp]
-        ignored = []
-        if args.ignore_gravir_identifier:
-            ignored = [(i, exp, actual) for i, exp, actual in differences
-                       if is_gravir_identifier(reference[i-1])
-                       and is_gravir_identifier(records[i-1])]
-            ignored_positions = {i for i, _, _ in ignored}
-            differences = [d for d in differences if d[0] not in ignored_positions]
-        if differences:
-            i, exp, actual = differences[0]
-            reason = "Test name, nominal or raw tolerance differs"
-            audit.append((file.name, "REJECTED", reference_file.name,
-                          len(records), len(differences), i, repr(exp),
-                          repr(actual), reason))
-            print(f"[SKIP] {file.name}: record {i}, {len(differences)} "
-                  f"mismatching record(s).\n"
-                  f"       Expected: {exp!r}\n"
-                  f"       Actual:   {actual!r}")
-            continue
-
-        # Only accepted samples contribute to the unit checks and matrix.
-        for i, record in enumerate(records, start=1):
-            if args.ignore_gravir_identifier and is_gravir_identifier(record):
-                continue  # This is text identification, not a physical measurement.
+        for i, record in enumerate(records, 1):
+            if i in mismatch_choices or (args.ignore_gravir_identifier and is_gravir_identifier(record)):
+                continue  # Raw-only or skipped characteristics have no numeric units.
             for raw in (record[2], record[3]):
                 _, unit = scalar(raw)
                 if unit:
@@ -570,19 +625,17 @@ def generate_folder(args, root, scan_root):
                 raise ValueError(f"{file.name}: characteristic #{i} {record[1]}: "
                                  f"conflicting units {sorted(units[i-1])}; normalize at source")
         accepted_files.append(file)
-        all_measurements.append([r[2] for r in records])
-        if ignored:
-            i, exp, actual = ignored[0]
-            reason = "Allowed GRAVIR identifier difference(s): " + "; ".join(
-                f"record {j}: {e[1]!r} -> {a[1]!r}" for j, e, a in ignored)
+        all_measurements.append(["" if mismatch_choices.get(i) == "skip" else rec[2]
+                                 for i, rec in enumerate(records, 1)])
+        if differences:
+            i, exp, actual = differences[0]
+            reason = "; ".join(f"record {j}: {mismatch_choices[j]}" for j, _, _ in differences)
             audit.append((file.name, "ACCEPTED", reference_file.name, len(records),
-                          len(ignored), i, repr(exp), repr(actual), reason))
-            print(f"[ACCEPT] {file.name}: {reason}")
+                          len(differences), i, repr(exp), repr(actual), reason))
         else:
             audit.append((file.name, "REFERENCE" if file == reference_file else "ACCEPTED",
                           reference_file.name, len(records), 0, "", "", "", ""))
         log(f"{file.name}: {len(records)} records validated")
-
     with (root / "cpk_dcl_filter_audit.csv").open(
             "w", encoding="utf-8-sig", newline="") as fout:
         writer = csv.writer(fout)
@@ -613,14 +666,20 @@ def generate_folder(args, root, scan_root):
     coordinate_rows = set()
     process_rows = set()
     categorical_rows = set()
+    skipped_rows = {i-1 for i, choice in mismatch_choices.items() if choice == "skip"}
     unsplit = 0
     specs = []
     modes = {"absolute": 0, "percent": 0, "none": 0}
     for idx, (record, values) in enumerate(zip(reference, merged_raw)):
         _, what, _, nominal, lcl, ucl = record
         try:
-            spec, classification = non_measurement_spec(
-                record, idx + 1, policy, args.ignore_gravir_identifier)
+            if idx + 1 in mismatch_choices:
+                choice = mismatch_choices[idx+1]
+                spec = Spec("none", None, None, f"Metadata mismatch: {choice}; no numeric analysis")
+                classification = "categorical" if choice == "include" else "skipped"
+            else:
+                spec, classification = non_measurement_spec(
+                    record, idx + 1, policy, args.ignore_gravir_identifier)
         except ValueError as e:
             raise ValueError(f"Characteristic #{idx + 1} {what}: {e}") from e
         if classification == "process":
@@ -638,7 +697,9 @@ def generate_folder(args, root, scan_root):
             unsplit += 1
 
     merged_data = [
-        list(row) if args.ignore_gravir_identifier and is_gravir_identifier(reference[i])
+        [None] * len(row) if i in skipped_rows
+        else list(row) if (mismatch_choices.get(i+1) == "include"
+                          or (args.ignore_gravir_identifier and is_gravir_identifier(reference[i])))
         else [measurement_value(raw) for raw in row]
         for i, row in enumerate(merged_raw)
     ]
@@ -720,7 +781,9 @@ def generate_folder(args, root, scan_root):
         writer.writerow(["index", "characteristic", "numeric_count", "missing_or_text_count", "status"])
         for i, row in enumerate(merged_data):
             numeric = sum(isinstance(x, (int,float)) for x in row)
-            status = ("EXCLUDED_NONMEASUREMENT" if i in coordinate_rows | process_rows | categorical_rows else
+            status = ("SKIPPED_BY_REVIEW" if i in skipped_rows else
+                      "INCLUDED_RAW_ONLY" if mismatch_choices.get(i+1) == "include" else
+                      "EXCLUDED_NONMEASUREMENT" if i in coordinate_rows | process_rows | categorical_rows else
                       "ZERO_WIDTH" if i in zero_width_rows else
                       "INCOMPLETE_OR_NONNUMERIC" if i in incomplete_rows else
                       "INSUFFICIENT_OR_CONSTANT" if numeric < 2 or len(set(row)) == 1 else
@@ -730,6 +793,11 @@ def generate_folder(args, root, scan_root):
         print(f"WARNING: {len(incomplete_rows)} characteristic(s) contain text or missing data; capability suppressed for these rows.")
     for r, (limit_row, measurements) in enumerate(
             zip(limits_data, merged_data), start=start_row):
+        if r - start_row in skipped_rows:
+            # Leave the original position blank; never shift the following rows.
+            for c in range(1, 13):
+                ws.cell(r, c).value = None
+            continue
         what, _, _, _, calc_lcl, calc_ucl = limit_row
         ws.cell(r, 13).value = what
         ws.cell(r, 13).data_type = "s"  # Test names are literal text.
@@ -772,7 +840,7 @@ def generate_folder(args, root, scan_root):
         writer.writerows(merged_raw)
 
     configure_report(wb, ws, limits_data, merged_data,
-                     coordinate_rows | process_rows | categorical_rows | incomplete_rows, last_row)
+                     coordinate_rows | process_rows | categorical_rows | skipped_rows | incomplete_rows, last_row)
     # Do not destroy an existing report if saving the new workbook fails.
     # Stage a regular file in the output directory, not a dot-prefixed
     # file or a temporary subdirectory (which may be restricted on SMB).
