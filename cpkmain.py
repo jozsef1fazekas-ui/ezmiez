@@ -186,6 +186,15 @@ def read_dcl(file):
     return records
 
 
+def is_gravir_identifier(record):
+    """Recognize the observed GRAVIR text identifier with placeholder limits."""
+    _, name, _, nominal, lower, upper = record
+    return (name == "[GRAVIR]" and lower == upper == "0"
+            and re.fullmatch(r"[A-Za-z0-9]+", nominal) is not None
+            and re.search(r"[A-Za-z]", nominal) is not None
+            and re.search(r"[0-9]", nominal) is not None)
+
+
 def signature(record):
     # Keep repeated test names as separate rows. Nominal and raw
     # tolerances must also agree at each position across all files.
@@ -246,9 +255,12 @@ PROCESS_STEP_NAMES = frozenset({
 })
 
 
-def non_measurement_spec(record, index=1, policy=None):
+def non_measurement_spec(record, index=1, policy=None, ignore_gravir_identifier=False):
     """Return a spec and classification; preserve original metadata in audit."""
     _, name, _, nominal, lower, upper = record
+    if ignore_gravir_identifier and is_gravir_identifier(record):
+        return Spec("none", None, None,
+                    "GRAVIR text identifier; placeholder zero limits suppressed"), "categorical"
     # ICT part/program identifier: equal, nonnumeric expected identifiers
     # are categorical, not lower/upper engineering specification limits.
     if (name.casefold() == "vtaepn[]"
@@ -412,6 +424,8 @@ def main(argv=None):
                                 help="Legacy compatibility; zero-width rows are retained without capability indices")
     review_options.add_argument("--strict-limits", action="store_true",
                                 help="Stop workbook generation when any specification requires review")
+    parser.add_argument("--ignore-gravir-identifier", action="store_true",
+                        help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from capability")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
     args = parser.parse_args(argv)
@@ -525,6 +539,13 @@ def generate_folder(args, root, scan_root):
         differences = [(i, exp, signature(record))
                        for i, (record, exp) in enumerate(zip(records, expected), 1)
                        if signature(record) != exp]
+        ignored = []
+        if args.ignore_gravir_identifier:
+            ignored = [(i, exp, actual) for i, exp, actual in differences
+                       if is_gravir_identifier(reference[i-1])
+                       and is_gravir_identifier(records[i-1])]
+            ignored_positions = {i for i, _, _ in ignored}
+            differences = [d for d in differences if d[0] not in ignored_positions]
         if differences:
             i, exp, actual = differences[0]
             reason = "Test name, nominal or raw tolerance differs"
@@ -539,6 +560,8 @@ def generate_folder(args, root, scan_root):
 
         # Only accepted samples contribute to the unit checks and matrix.
         for i, record in enumerate(records, start=1):
+            if args.ignore_gravir_identifier and is_gravir_identifier(record):
+                continue  # This is text identification, not a physical measurement.
             for raw in (record[2], record[3]):
                 _, unit = scalar(raw)
                 if unit:
@@ -548,8 +571,16 @@ def generate_folder(args, root, scan_root):
                                  f"conflicting units {sorted(units[i-1])}; normalize at source")
         accepted_files.append(file)
         all_measurements.append([r[2] for r in records])
-        audit.append((file.name, "REFERENCE" if file == reference_file else "ACCEPTED",
-                      reference_file.name, len(records), 0, "", "", "", ""))
+        if ignored:
+            i, exp, actual = ignored[0]
+            reason = "Allowed GRAVIR identifier difference(s): " + "; ".join(
+                f"record {j}: {e[1]!r} -> {a[1]!r}" for j, e, a in ignored)
+            audit.append((file.name, "ACCEPTED", reference_file.name, len(records),
+                          len(ignored), i, repr(exp), repr(actual), reason))
+            print(f"[ACCEPT] {file.name}: {reason}")
+        else:
+            audit.append((file.name, "REFERENCE" if file == reference_file else "ACCEPTED",
+                          reference_file.name, len(records), 0, "", "", "", ""))
         log(f"{file.name}: {len(records)} records validated")
 
     with (root / "cpk_dcl_filter_audit.csv").open(
@@ -588,7 +619,8 @@ def generate_folder(args, root, scan_root):
     for idx, (record, values) in enumerate(zip(reference, merged_raw)):
         _, what, _, nominal, lcl, ucl = record
         try:
-            spec, classification = non_measurement_spec(record, idx + 1, policy)
+            spec, classification = non_measurement_spec(
+                record, idx + 1, policy, args.ignore_gravir_identifier)
         except ValueError as e:
             raise ValueError(f"Characteristic #{idx + 1} {what}: {e}") from e
         if classification == "process":
@@ -606,8 +638,9 @@ def generate_folder(args, root, scan_root):
             unsplit += 1
 
     merged_data = [
-        [measurement_value(raw) for raw in row]
-        for row in merged_raw
+        list(row) if args.ignore_gravir_identifier and is_gravir_identifier(reference[i])
+        else [measurement_value(raw) for raw in row]
+        for i, row in enumerate(merged_raw)
     ]
     assert len(limits_data) == len(merged_data) == len(reference)
     if unsplit:

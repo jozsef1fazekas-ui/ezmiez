@@ -115,8 +115,19 @@ SPLIT_COORDINATE_PATTERN = re.compile(
     r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)_[XY]$", re.I
 )
 
-def classify_spec(rec, index, policy):
+def is_gravir_identifier(rec):
+    """Recognize the same GRAVIR text identifier as the Cpk builder."""
+    return (rec.name == "[GRAVIR]" and rec.lower == rec.upper == "0"
+            and re.fullmatch(r"[A-Za-z0-9]+", rec.nominal) is not None
+            and re.search(r"[A-Za-z]", rec.nominal) is not None
+            and re.search(r"[0-9]", rec.nominal) is not None)
+
+
+def classify_spec(rec, index, policy, ignore_gravir_identifier=False):
     """Match the checked Cpk classification without changing shared policy."""
+    if ignore_gravir_identifier and is_gravir_identifier(rec):
+        return Spec("none", None, None,
+                    "GRAVIR text identifier; placeholder zero limits suppressed"), "categorical"
     if (rec.name.casefold() == "vtaepn[]"
             and rec.nominal.casefold() == "nom_nom"
             and rec.lower == rec.upper and rec.lower.casefold() not in MISSING
@@ -281,7 +292,7 @@ def discover(root, allow_incomplete):
         raise ValueError("No DCL files found in numbered folders 1..10")
     return slots
 
-def collect(slots, policy=None):
+def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=None):
     reference = None
     reference_path = None
     parsed = []
@@ -299,9 +310,20 @@ def collect(slots, policy=None):
             raise ValueError(f"{path}: {len(data)} tests, expected {len(reference)} "
                              f"from {reference_path}; no padding or shifting of tests")
         for idx, (rec, ref) in enumerate(zip(data, reference), 1):
+            gravir = (ignore_gravir_identifier and is_gravir_identifier(rec)
+                      and is_gravir_identifier(ref))
             if rec.signature != ref.signature:
-                raise ValueError(f"{path}: characteristic #{idx} mismatch\n"
-                                 f"Expected {ref.signature!r}\nFound {rec.signature!r}")
+                if not gravir:
+                    raise ValueError(f"{path}: characteristic #{idx} mismatch\n"
+                                     f"Expected {ref.signature!r}\nFound {rec.signature!r}")
+                print(f"[ACCEPT] {path}: characteristic #{idx} [GRAVIR] identifier differs: "
+                      f"{ref.nominal!r} -> {rec.nominal!r}")
+                if gravir_audit is not None:
+                    gravir_audit.append([str(path), idx, rec.name, str(reference_path),
+                                         ref.nominal, rec.nominal, rec.measurement,
+                                         rec.lower, rec.upper])
+            if gravir:
+                continue  # Identifier text is not a measurement with a unit.
             _, unit = scalar(rec.measurement)
             _, nom_unit = scalar(rec.nominal)
             if unit:
@@ -315,12 +337,18 @@ def collect(slots, policy=None):
         log(f"{path.parent.name}/{path.name}: {len(data)} records validated")
     raw = [[data[i].measurement if data is not None else ""
             for data in parsed] for i in range(len(reference))]
-    values = [[measurement(x) for x in row] for row in raw]
+    values = [
+        [x if x else None for x in row]
+        if ignore_gravir_identifier and is_gravir_identifier(rec)
+        else [measurement(x) for x in row]
+        for rec, row in zip(reference, raw)
+    ]
     specs = []
     classifications = []
     for i, rec in enumerate(reference, 1):
         try:
-            spec, classification = classify_spec(rec, i, policy)
+            spec, classification = classify_spec(
+                rec, i, policy, ignore_gravir_identifier=ignore_gravir_identifier)
             specs.append(spec)
             classifications.append(classification)
         except ValueError as e:
@@ -395,10 +423,13 @@ def write_intermediates(root, records, raw, specs):
             a, b = j*FILES_PER_FOLDER, (j+1)*FILES_PER_FOLDER
             write_table(folder/"output_multi_col.txt", (row[a:b] for row in raw))
 
-def resolved_units(records, raw):
+def resolved_units(records, raw, ignore_gravir_identifier=False):
     """Resolve units from actual readings and nominal values; no unit conversion."""
     result = []
     for rec, readings in zip(records, raw):
+        if ignore_gravir_identifier and is_gravir_identifier(rec):
+            result.append(None)
+            continue
         units = {unit for value in (rec.nominal, *readings)
                  for _, unit in (scalar(value),) if unit}
         if len(units) > 1:
@@ -631,6 +662,8 @@ def main(argv=None):
                         help="Allow missing samples in fixed part slots; missing core readings are preview only")
     parser.add_argument("--accept-inferred", action="store_true",
                         help="Retain intentional zero-width specifications after reviewing audit")
+    parser.add_argument("--ignore-gravir-identifier", action="store_true",
+                        help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from numeric R&R")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
     parser.add_argument("--check", action="store_true", help="Validate inputs and write audits without generating workbooks")
@@ -659,9 +692,23 @@ def main(argv=None):
         print("NOTICE: existing R&R reports may be from an earlier run; check completion and timestamps.")
     print(f"Searching numbered folders in: {root}")
     slots = discover(root, args.allow_incomplete)
-    records, raw, values, specs, classifications = collect(slots, policy)
+    gravir_audit = []
+    try:
+        records, raw, values, specs, classifications = collect(
+            slots, policy, ignore_gravir_identifier=args.ignore_gravir_identifier,
+            gravir_audit=gravir_audit)
+    finally:
+        if args.ignore_gravir_identifier:
+            write_table(root / "rr_gravir_audit.csv", [
+                ["file", "characteristic_index", "characteristic", "reference_file",
+                 "reference_nominal", "actual_nominal", "actual_measurement",
+                 "raw_lsl", "raw_usl"],
+                *gravir_audit
+            ], ",")
+            print(f"GRAVIR differences allowed during validation: {len(gravir_audit)} "
+                  "(rr_gravir_audit.csv)")
     check_count(len(records))
-    units = resolved_units(records, raw)
+    units = resolved_units(records, raw, ignore_gravir_identifier=args.ignore_gravir_identifier)
     write_audit(root, slots, records, specs)
     audit_rows = write_characteristic_audit(
         root, records, values, specs, classifications, slots,
