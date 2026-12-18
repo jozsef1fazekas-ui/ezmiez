@@ -1,630 +1,256 @@
 #!/usr/bin/env python3
-"""Interactive R&R audit and synthetic testing confined to a separate worksheet.
-
-Install: python -m pip install openpyxl lxml
-Original workbook sheets, values, formulas, charts, notes and print settings
-are preserved in the output copy. Synthetic values are never written into
-production measurement cells. All audit results are on SYNTHETIC TEST AUDIT.
+"""Read-only full metric audit for four MSA4/EMP RR templates. Python 3.10+.
+Install openpyxl. Outputs metric-level CSV and optional reviewed action plan.
+Does not alter measurements, formulas, limits or source workbook.
 """
-import argparse
-import hashlib
-import math
-import os
-import posixpath
-import random
-import secrets
-import statistics as st
-import sys
-import zipfile
-from collections import Counter
-from decimal import Decimal
+import argparse, csv, math, statistics as st
+from collections import Counter, defaultdict
 from pathlib import Path
-
-from lxml import etree as ET
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-BANNER = "SYNTHETIC TEST AUDIT — SIMULATED VALUES ARE NOT ACTUAL MEASUREMENTS — NOT FOR PRODUCT RELEASE"
-AUDIT_TITLE = "SYNTHETIC TEST AUDIT"
-HEADERS = ["Characteristic", "Column", "Formula range", "Original study %",
-           "Original tolerance %", "Original legacy tolerance %", "Original NDC",
-           "Target max %", "Target minimum NDC", "Synthetic study %",
-           "Synthetic tolerance %", "Synthetic legacy tolerance %", "Synthetic NDC",
-           "Status", "Notes", "Original EMP diagnostics (not approval)",
-           "Synthetic EMP diagnostics (not approval)"]
+SHEET='FICHIER DE MESU'
 
+def num(x):
+    return float(x) if isinstance(x,(int,float)) and not isinstance(x,bool) and math.isfinite(x) else None
 
-def number(value):
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value) if math.isfinite(value) else None
-    return None
+def pct(a,b): return 100*a/b if b is not None and b>0 else None
 
+def divide(a,b): return a/b if b is not None and b>0 else None
 
-def resolution(values):
-    """Maximum stored decimal precision across one characteristic."""
-    return max(0, max(-Decimal(str(x)).normalize().as_tuple().exponent for x in values))
-
-
-def stored_round(value, digits):
-    """Quantize before validation, using Excel's numeric serialization."""
-    return float(format(round(value, digits), ".16g"))
-
-
-def precision_note(cells, digits):
-    formats = Counter(cell.number_format for cell in cells)
-    return (f"{digits} stored decimal places (maximum); original Excel number "
-            "format(s): " + ", ".join(f"{fmt} ({n} cells)" for fmt, n in formats.items()))
-
-
-def args_for(description):
-    p = argparse.ArgumentParser(description=description)
-    p.add_argument("input", nargs="?", type=Path,
-                   help="Original .xlsx report or root folder (default: current working directory)")
-    p.add_argument("--list-only", action="store_true", help="List matching original reports without writing workbooks.")
-    p.add_argument("--output-dir", type=Path, help="Output directory (preserve subfolders in batch mode)")
-    p.add_argument("--seed", type=int, default=None, help="Reproduce a synthetic run; default is a fresh random seed.")
-    return p
-
-
-def eligible_file(path):
-    name = path.name.casefold()
-    return (path.suffix.casefold() == ".xlsx" and not name.startswith("~$")
-            and not any(x in name for x in ("synthetic_test_only", "synthetic test only", "synthetic-test-only"))
-            and not path.is_symlink())
-
-
-def matches_report(path):
-    name = path.stem.casefold()
-    return (any(token in name for token in ("randr", "rr", "r&r"))
-            and not name.startswith(("base_", "rr_stage_")))
-
-
-def discover_reports(root):
-    if root.is_file():
-        if not eligible_file(root):
-            raise ValueError("Expected an original .xlsx report, not a temporary or synthetic copy.")
-        return [root]
-    if not root.is_dir():
-        raise ValueError(f"Not a file or directory: {root}")
-    found = []
-    def scan_error(exc):
-        print(f"WARNING: Could not scan {exc.filename}: {exc.strerror}", file=sys.stderr)
-    for folder, dirs, names in os.walk(root, followlinks=False, onerror=scan_error):
-        dirs.sort(key=str.casefold)
-        for name in sorted(names, key=str.casefold):
-            path = Path(folder) / name
-            if eligible_file(path) and matches_report(path):
-                found.append(path)
-    return sorted(found, key=lambda p: (str(p.relative_to(root)).casefold(), str(p)))
-
-
-def output_path(source, args, root):
-    folder = source.parent
-    if args.output_dir is not None:
-        folder = args.output_dir.expanduser().resolve()
-        if root.is_dir():
-            folder = folder / source.parent.relative_to(root)
-    folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / (source.stem + "_SYNTHETIC_TEST_ONLY.xlsx")
-    while dest.exists():
-        dest = folder / (source.stem + "_SYNTHETIC_TEST_ONLY_" + secrets.token_hex(5) + ".xlsx")
-    return dest
-
-
-def run_batch(args):
-    try:
-        root = (args.input or Path.cwd()).expanduser().resolve(strict=True)
-        sources = discover_reports(root)
-    except (OSError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    print(f"Scan root: {root}")
-    print(f"Found {len(sources)} matching R&R .xlsx report(s).")
-    for i, source in enumerate(sources, 1):
-        label = source.relative_to(root) if root.is_dir() else source.name
-        print(f"  [{i}/{len(sources)}] {label}")
-    if args.list_only or not sources:
-        return 0
-    print("Audit and simulated data are stored on the extra sheet only. Original reports will not be modified.")
-    counts = Counter()
-    failures = []
-    for i, source in enumerate(sources, 1):
-        print(f"\n=== Report {i}/{len(sources)}: {source} ===")
-        try:
-            if root.is_dir():
-                while True:
-                    choice = input("Process this report? [Enter/skip/quit]: ").strip().casefold()
-                    if choice in ("", "y", "yes", "skip", "quit", "q"):
-                        break
-                    print("Press Enter, or type skip or quit.")
-                if choice in ("quit", "q"):
-                    counts["not processed"] += len(sources) - i + 1
-                    break
-                if choice == "skip":
-                    counts["skipped"] += 1
-                    continue
-            dest = output_path(source, args, root)
-            process_report(args, source, dest)
-            counts["completed"] += 1
-        except (KeyboardInterrupt, EOFError):
-            print("\nBatch stopped by user. Previously saved copies are unchanged.")
-            counts["not processed"] += len(sources) - i + 1
-            break
-        except (Exception, SystemExit) as exc:
-            counts["failed"] += 1
-            failures.append((source, str(exc)))
-            print(f"ERROR: {source}: {exc}", file=sys.stderr)
-            print("Continuing to the next report.")
-    print("\nBatch summary:", dict(counts))
-    for source, reason in failures:
-        print(f"  Failed: {source} — {reason}")
-    return 1 if failures else 0
-
-
-def ask_target(label, default, low, high, warning):
-    while True:
-        raw = input(f"{label} [{default:g}] or skip: ").strip().lower()
-        if raw == "skip":
-            return None
-        try:
-            target = default if not raw else float(raw.rstrip("%").replace(",", "."))
-        except ValueError:
-            print("Enter a numeric target or skip.")
-            continue
-        if not math.isfinite(target) or not low < target < high:
-            print(f"Enter a value between {low:g} and {high:g} (exclusive).")
-            continue
-        text = warning(target)
-        if text:
-            print("WARNING:", text)
-            if input("Use this target for simulation anyway? [y/N]: ").strip().lower() not in ("y", "yes"):
-                continue
-        return target
-
-
-# Direct OOXML append: keep every existing worksheet, chart, note, style and
-# relationship part byte-for-byte identical. Only workbook registration and
-# the new audit worksheet are written. No VML, comments or cache changes.
-_X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-_P = "http://schemas.openxmlformats.org/package/2006/relationships"
-_CT = "http://schemas.openxmlformats.org/package/2006/content-types"
-
-
-def q(ns, name):
-    return f"{{{ns}}}{name}"
-
-
-def xml_bytes(root):
-    return ET.tostring(root, encoding="UTF-8", xml_declaration=True, standalone=True)
-
-
-def child(parent, ns, name, attrs=None, **kw):
-    return ET.SubElement(parent, q(ns, name), attrib=attrs or {}, **kw)
-
-
-def rel_path(part):
-    d, b = posixpath.split(part)
-    return posixpath.join(d, "_rels", b + ".rels")
-
-
-def add_rel(rels, typ, source, target):
-    ids = {r.get("Id") for r in rels}
-    i = 1
-    while f"rId{i}" in ids:
-        i += 1
-    rid = f"rId{i}"
-    child(rels, _P, "Relationship", {"Id": rid, "Type": _R + "/" + typ,
-          "Target": posixpath.relpath(target, posixpath.dirname(source))})
-    return rid
-
-
-def add_override(ct, part, content):
-    if not any(n.get("PartName") == "/" + part for n in ct):
-        child(ct, _CT, "Override", {"PartName": "/" + part, "ContentType": content})
-
-
-def audit_xml(records, headers, seed, lineage, source_digest):
-    sheet = ET.Element(q(_X, "worksheet"), nsmap={None: _X})
-    rows = [[BANNER],
-            ["Original report sheets are unchanged. Only this worksheet contains audit and simulated values.",
-             f"Random seed: {seed} | Source SHA-256: {source_digest}"],
-            ["Original R&R metrics use stored core readings (rows 5–94). Simulations and EMP diagnostics are not product approvals. Main sheets and charts retain their original data."],
-            headers, *records]
-    summary_end = len(rows)
-    rows += [[], ["CELL-LEVEL TRACEABILITY — SYNTHETIC TEST ONLY"],
-             ["Worksheet", "Cell", "Original value", "Synthetic value", "Note"], *lineage]
-    if any(isinstance(v, str) and len(v) > 32767 for row in rows for v in row):
-        raise ValueError("An audit cell exceeds Excel’s text length limit.")
-    if len(rows) > 1048576:
-        raise ValueError("Audit exceeds Excel's worksheet row limit.")
-    last_col = get_column_letter(len(headers))
-    child(sheet, _X, "dimension", {"ref": f"A1:{last_col}{len(rows)}"})
-    views = child(sheet, _X, "sheetViews")
-    # Do not change the original active/selected tab state.
-    view = child(views, _X, "sheetView", {"workbookViewId": "0"})
-    child(view, _X, "pane", {"xSplit": "2", "ySplit": "4", "topLeftCell": "C5", "activePane": "bottomRight", "state": "frozen"})
-    child(view, _X, "selection", {"pane": "bottomRight", "activeCell": "C5", "sqref": "C5"})
-    child(sheet, _X, "sheetFormatPr", {"defaultRowHeight": "15"})
-    cols = child(sheet, _X, "cols")
-    for i, width in enumerate((42, 18, 22, 21, 23, 28, 17, 18, 22, 21, 23, 29, 17, 28, 75, 58, 58), 1):
-        child(cols, _X, "col", {"min": str(i), "max": str(i), "width": str(width), "customWidth": "1"})
-    data = child(sheet, _X, "sheetData")
-    for i, rec in enumerate(rows, 1):
-        row = child(data, _X, "row", {"r": str(i)})
-        for j, val in enumerate(rec, 1):
-            if val is None:
-                continue
-            c = child(row, _X, "c", {"r": f"{get_column_letter(j)}{i}"})
-            if isinstance(val, (float, int)) and math.isfinite(val):
-                child(c, _X, "v").text = str(val)
-            else:
-                c.set("t", "inlineStr")
-                t = child(child(c, _X, "is"), _X, "t")
-                t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-                t.text = str(val)
-    child(sheet, _X, "autoFilter", {"ref": f"A4:{last_col}{summary_end}"})
-    merges = child(sheet, _X, "mergeCells", {"count": "1"})
-    child(merges, _X, "mergeCell", {"ref": f"A1:{last_col}1"})
-    child(sheet, _X, "pageMargins", {"left": "0.3", "right": "0.3", "top": "0.4", "bottom": "0.4", "header": "0.2", "footer": "0.2"})
-    child(sheet, _X, "pageSetup", {"paperSize": "9", "orientation": "landscape"})
-    hf = child(sheet, _X, "headerFooter")
-    child(hf, _X, "oddFooter").text = "&C&8&K9C0006SYNTHETIC TEST ONLY / SZINTETIKUS TESZT"
-    return xml_bytes(sheet)
-
-
-def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source, lineage=()):
-    if any(s.casefold() == AUDIT_TITLE.casefold() for s in wb.sheetnames):
-        raise ValueError("Input already appears to be a synthetic test workbook.")
-    source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    if source_digest != getattr(wb, "_audit_source_digest", source_digest):
-        raise RuntimeError("Source workbook changed while being audited; no copy generated.")
-    with zipfile.ZipFile(source) as original:
-        names = set(original.namelist())
-        if any(n.startswith("_xmlsignatures/") for n in names):
-            raise ValueError("Digitally signed workbooks are not supported; signature would be invalidated.")
-        wpart = "xl/workbook.xml"
-        wrp = rel_path(wpart)
-        book = ET.fromstring(original.read(wpart))
-        rels = ET.fromstring(original.read(wrp))
-        ct = ET.fromstring(original.read("[Content_Types].xml"))
-        sheets = book.find(q(_X, "sheets"))
-        if sheets is None or not len(sheets):
-            raise ValueError("Missing workbook sheet registration.")
-        if any(sh.get("name", "").casefold() == AUDIT_TITLE.casefold() for sh in sheets):
-            raise ValueError("Audit worksheet already exists.")
-        idx = 1
-        while f"xl/worksheets/syntheticAudit{idx}.xml" in names:
-            idx += 1
-        auditpart = f"xl/worksheets/syntheticAudit{idx}.xml"
-        rid = add_rel(rels, "worksheet", wpart, auditpart)
-        sheetid = max(int(sh.get("sheetId")) for sh in sheets) + 1
-        child(sheets, _X, "sheet", {"name": AUDIT_TITLE, "sheetId": str(sheetid), q(_R, "id"): rid})
-        add_override(ct, auditpart, "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
-        parts = {auditpart: audit_xml(records, headers, seed, lineage, source_digest),
-                 wpart: xml_bytes(book), wrp: xml_bytes(rels),
-                 "[Content_Types].xml": xml_bytes(ct)}
-        # Keep the existing source metadata and settings as well. The output
-        # name and visible audit title/banner identify the simulation clearly.
-        with dest.open("xb") as f:
-            try:
-                with zipfile.ZipFile(f, "w", compression=zipfile.ZIP_DEFLATED) as out:
-                    for info in original.infolist():
-                        out.writestr(info, parts.pop(info.filename) if info.filename in parts else original.read(info.filename))
-                    for name, data in parts.items():
-                        out.writestr(name, data)
-            except BaseException:
-                f.close()
-                dest.unlink(missing_ok=True)
-                raise
-    # Detect a source change during the actual copy, not just during analysis.
-    if hashlib.sha256(source.read_bytes()).hexdigest() != source_digest:
-        dest.unlink(missing_ok=True)
-        raise RuntimeError("Source workbook changed during copying; output discarded.")
-
-
-
-def ask_ndc(default=5):
-    """Minimum acceptable simulated NDC, including zero; skip the characteristic."""
-    while True:
-        raw = input(f"Minimum NDC target [{default}] or skip: ").strip().casefold()
-        if raw == "skip":
-            return None
-        try:
-            target = default if not raw else int(raw)
-        except ValueError:
-            print("Enter a non-negative whole number (0, 1, 2, ...) or skip.")
-            continue
-        if target < 0:
-            print("NDC cannot be negative.")
-            continue
-        if target < 5:
-            print("WARNING: NDC target is below 5 (synthetic testing only).")
-        if target == 0:
-            print("NDC = 0 means no minimum NDC requirement; NDC must still be calculable.")
-        return target
-
-
-# R&R calculations and target-based simulation follow the repository's existing
-# audit method. Only the destination of generated values has changed.
-METRICS = ("grr_study_pct", "grr_tolerance_pct", "legacy_rr_pct")
-
-
-def calculate(v, lo, hi, k):
-    if len(v) != 90 or any(x is None for x in v):
-        return None
-    groups = [[v[o*30+t*10+p] for t in range(3)] for o in range(3) for p in range(10)]
-    ranges = [max(g)-min(g) for g in groups]
-    means = [sum(g)/3 for g in groups]
-    op = [sum(means[o*10:o*10+10])/10 for o in range(3)]
-    parts = [sum(means[o*10+p] for o in range(3))/3 for p in range(10)]
-    rbar = sum(ranges)/30
-    xd = max(op)-min(op)
-    rp = max(parts)-min(parts)
-    ev = rbar*k[233]
-    av = math.sqrt(max(0, (xd*k[234])**2-ev**2/(k[243]*k[244])))
-    grr = math.hypot(ev, av)
-    pv = rp*k[235]
-    tv = math.hypot(grr, pv)
-    width = k.get("width_override") or (hi-lo if lo is not None and hi is not None and hi>lo else None)
-    # CAPA QS9000 I7 = E8/I12; I12 is legacy tolerance width, not TV.
-    legacy_width = (hi if hi is not None else 0)-(lo if lo is not None else 0)
-    legacy_ev = rbar*3.05
-    legacy_av = math.sqrt(max(0, (xd*2.7)**2-legacy_ev**2/30))
-    legacy_grr = math.hypot(legacy_ev, legacy_av)
-    legacy_tv = math.hypot(legacy_grr, rp*1.62)
-    ucl = k[284]*rbar if k.get("method")=="ABERLINK" else rbar+3*k[241]*ev
-    emp_diagnostics = {}
-    if k.get("emp"):
-        mean = st.mean(v)
-        retest = rbar/k[240]
-        vret = retest**2
-        observed = k["independent_sd"]**2 if k.get("independent_sd") else st.variance(parts)+8/9*vret
-        h = k[282]
-        half_mean = h*retest/math.sqrt(30)
-        half_range = h*k[241]*retest/math.sqrt(10)
-        op_ranges = [st.mean(ranges[o*10:o*10+10]) for o in range(3)]
-        xhalf = k[283]*rbar if k["method"]=="ABERLINK" else 3*ev/math.sqrt(3)
-        frac = sum(x>mean+xhalf or x<mean-xhalf for x in means)/30
-        emp_diagnostics = dict(retest=retest,
-            DR=math.sqrt(max(0, 2*observed/vret-1)) if vret>0 else None,
-            SICC=1-vret/observed if observed>0 else None,
-            bias_signals=sum(x>mean+half_mean or x<mean-half_mean for x in op),
-            range_signals=sum(x>rbar+half_range or x<max(0,rbar-half_range) for x in op_ranges),
-            fraction_means_outside=frac, discriminates=frac>=k[285],
-            variance_source="independent SD" if k.get("independent_sd") else "study parts",
-            decision_increment=max(k["resolution"],k[323]*retest) if k.get("resolution") else None)
-    return dict(grr_study_pct=100*grr/tv if tv else None,
-                grr_tolerance_pct=100*k[239]*grr/width if width else None,
-                legacy_rr_pct=100*legacy_grr/legacy_width if legacy_width>0 else None,
-                legacy_study_pct=100*legacy_grr/legacy_tv if legacy_tv else None,
-                emp_diagnostics=emp_diagnostics,
-                ndc=max(1,math.floor(k.get(286,1.41)*pv/grr)) if grr>0 and k.get("emp") else math.floor(1.41*pv/grr) if grr>0 else None,
-                ranges_above_ucl=sum(r>ucl for r in ranges),
-                out_of_spec_count=sum((lo is not None and x<lo) or (hi is not None and x>hi) for x in v))
-
-
-def failure_reasons(m,pct,min_ndc,two_sided):
-    if m is None:
-        return ["Incomplete study"]
-    reasons=[]
-    for key in METRICS:
-        if key in ("grr_tolerance_pct", "legacy_rr_pct") and m[key] is None:
-            continue
-        value=m[key]
-        if value is None:
-            reasons.append(key+" undefined")
-        elif value>=pct:
-            reasons.append(f"{key} >= {pct:g}%")
-    if m["ndc"] is None:
-        reasons.append("NDC undefined")
-    elif m["ndc"]<min_ndc:
-        reasons.append(f"NDC < {min_ndc}")
-    if m["out_of_spec_count"]:
-        reasons.append("Measurements outside specification")
-    if m["ranges_above_ucl"]:
-        reasons.append("Repeatability ranges above UCL")
-    return reasons
-
-
-def worst(m):
-    return max((m[key] for key in METRICS if m[key] is not None),default=float("inf"))
-
-
-def sample(original,lo,hi,digits,k,target,min_ndc,rng):
-    two_sided=lo is not None and hi is not None and hi>lo
-    if lo is not None and hi is not None and not two_sided:
-        return None
-    if two_sided:
-        width=hi-lo
-        mid=(hi+lo)/2
-    else:
-        mid=st.mean(original)
-        width=max(6*st.stdev(original),10.0**(-digits)*40)
-        # One-sided characteristics have no tolerance width. The spread scale
-        # is for simulation only, not a replacement specification.
-        if lo is not None:
-            width=max(width,2*abs(mid-lo))
-            mid=max(mid,lo+width/2)
-        if hi is not None:
-            width=max(width,2*abs(mid-hi))
-            mid=min(mid,hi-width/2)
-    band=0.10
-    aim=target-rng.uniform(0.01,0.09)*min(1.0,target/0.1)
-    best=None
-    for attempt in range(50):
-        z=[rng.gauss(0,1) for _ in range(10)]
-        center=(max(z)+min(z))/2
-        span=max(z)-min(z)
-        if not span:
-            continue
-        spread=width*rng.uniform(0.25,0.65)
-        parts=[mid+(x-center)/span*spread for x in z]
-        op=[rng.uniform(-0.2,0.2) for _ in range(3)]
-        noise=[0.0]*90
-        for o in range(3):
-            for p in range(10):
-                a=rng.uniform(0.65,1.35)
-                zt=[-a, rng.uniform(-0.25,0.25)*a, a]
-                rng.shuffle(zt)
-                for t in range(3):
-                    noise[o*30+t*10+p]=zt[t]+op[o]
-        lower,upper=0.0,spread*0.75
-        for iteration in range(24):
-            scale=(lower+upper)/2
-            v=[stored_round(parts[i%10]+noise[i]*scale,digits) for i in range(90)]
-            m=calculate(v,lo,hi,k)
-            if m["ndc"] is None:
-                lower=scale
-                continue
-            score=worst(m)
-            valid=(resolution(v)<=digits and not failure_reasons(m,target,min_ndc,two_sided)
-                   and not m["out_of_spec_count"])
-            key=lambda s:(target-s>band,abs(s-aim))
-            if valid and (best is None or key(score)<key(best[0])):
-                best=(score,v,m)
-                if target-score<=band and abs(score-aim)<=min(0.005,target*0.05):
-                    return v,m
-            if score>aim or m["ndc"]<min_ndc or m["out_of_spec_count"]:
-                upper=scale
-            else:
-                lower=scale
-        if attempt>=9 and best and target-best[0]<=band:
-            return best[1],best[2]
-    return None if best is None else (best[1],best[2])
-
-
-def diagnostic_text(m):
-    return "; ".join(f"{key}={value:.8g}" if isinstance(value,(int,float)) and not isinstance(value,bool)
-                     else f"{key}={value}" for key,value in m.get("emp_diagnostics",{}).items()) if m is not None else ""
-
-
-def process_report(args, source, dest):
-    seed=args.seed if args.seed is not None else secrets.randbits(64)
-    rng=random.Random(seed)
-    print(f"Synthetic simulation seed: {seed}")
-    source_digest=hashlib.sha256(source.read_bytes()).hexdigest()
-    wb=load_workbook(source)
-    try:
-        wb._audit_source_digest=source_digest
-        if any(s.casefold()==AUDIT_TITLE.casefold() for s in wb.sheetnames):
-            raise ValueError("Input is already a synthetic test workbook.")
-        ws=wb["FICHIER DE MESU"]
-        characteristic_columns=[c.column for c in ws[1][5:]
-                                if c.value is not None and str(c.value).strip()]
-        if not characteristic_columns:
-            raise ValueError("No characteristics found in measurement sheet.")
-        raw=load_workbook(source,read_only=True,data_only=True)
-        try:
-            data=list(raw[ws.title].iter_rows(min_row=1,max_row=328,max_col=max(characteristic_columns),values_only=True))
-        finally:
-            raw.close()
-        if [data[r][4] for r in range(3)] not in (["Parameter","LSL","USL"],["Paraméter","LSL","USL"]):
-            raise ValueError("Unexpected measurement sheet layout.")
-        k={r:number(data[r-1][3]) for r in (233,234,235,239,241,243,244,245)}
-        if any(v is None or v<=0 for v in k.values()) or (k[243],k[244],k[245])!=(10,3,3):
-            raise ValueError("Unexpected MSA constants or study design.")
-        emp=ws["F290"].data_type=="f"
-        k["emp"]=emp
-        if emp:
-            k["method"]=ws["D281"].value
-            for r in (240,282,283,284,285,286,323):
-                k[r]=number(ws[f"D{r}"].value)
-            if k["method"] not in ("ABERLINK","3 sigma") or any(k[r] is None or k[r]<=0 for r in (240,282,283,284,285,286,323)):
-                raise ValueError("Invalid EMP settings")
-        else:
-            k["method"]="3 sigma"
-        records=[]; jobs=[]; lineage=[]
-        print(f"\n{source.name} | R&R limit < {args.max_rr:g}% | NDC >= {args.min_ndc}")
-        print("SYNTHETIC TEST ONLY. Simulation values go only to the audit sheet. Original readings remain unchanged.")
-        for col in characteristic_columns:
-            index=col-1; letter=get_column_letter(col); name=data[0][index]
-            if name is None or str(name).strip()=="":
-                continue
-            lo,hi=number(data[1][index]),number(data[2][index])
-            two_sided=lo is not None and hi is not None and hi>lo
-            vals=[number(data[r-1][index]) for r in range(5,95)]
-            ck=dict(k)
-            override=number(ws.cell(288,col).value) if emp else None
-            ck["width_override"]=override if override is not None and override>0 else None
-            for key,row in (("resolution",320),("independent_sd",324)):
-                val=number(ws.cell(row,col).value) if emp else None
-                ck[key]=val if val is not None and val>0 else None
-            # Only literal numerical core observations are eligible.
-            if any(ws.cell(r,col).data_type=="f" for r in range(5,95)):
-                vals=[None]*90
-            m=calculate(vals,lo,hi,ck)
-            reasons=failure_reasons(m,args.max_rr,args.min_ndc,two_sided)
-            notes="; ".join(reasons)
-            if not two_sided and not ck["width_override"]:
-                notes+=("; " if notes else "")+"Tolerance R&R N/A (no valid two-sided limits)"
-            notes+=("; " if notes else "")+"Legacy QS9000 = 5.15σ / legacy width; modern width override="+str(ck["width_override"])+"; control limit method="+ck["method"]+"; rows 95:104 retained (not simulated). EMP DR/SICC, operator signals and Cpk target are not acceptance criteria in this audit."
-            if m is not None:
-                notes+=f"; derived legacy study %={m['legacy_study_pct']}; original ranges above UCL={m['ranges_above_ucl']}"
-            evaluable=m is not None and (lo is None or hi is None or hi>lo)
-            status="NOT_EVALUABLE" if not evaluable else "PENDING" if reasons else "PASS"
-            rec=[str(name),letter,f"{letter}5:{letter}94",
-                 *(m[key] if m else None for key in METRICS),m["ndc"] if m else None,
-                 None,None,None,None,None,None,status,notes,diagnostic_text(m),None]
-            records.append(rec)
-            if status=="PENDING":
-                jobs.append((rec,col,vals,lo,hi,m,ck))
-        print(f"Found {len(jobs)} deviating characteristics of {len(records)}.")
-        for i,(rec,col,vals,lo,hi,m,ck) in enumerate(jobs,1):
-            digits=resolution(vals)
-            fmt=lambda x:"N/A" if x is None else f"{x:.4g}%"
-            print(f"\n[{i}/{len(jobs)}] {rec[0]} | {rec[2]} | study={fmt(m['grr_study_pct'])} | tolerance={fmt(m['grr_tolerance_pct'])} | QS9000={fmt(m['legacy_rr_pct'])} | NDC={m['ndc']} | decimals={digits}")
-            print("Reasons:",rec[14])
-            while True:
-                target=ask_target("Maximum R&R target (%)",args.default_target,0,100,
-                                  lambda x:"R&R target is above 10%." if x>10 else
-                                  "10% is the review boundary; acceptance is below 10%." if x==10 else "")
-                if target is None:
-                    rec[13]="SKIPPED"
-                    break
-                min_ndc=args.min_ndc
-                if m["ndc"] is None or m["ndc"]<5 or m["ndc"]<args.min_ndc:
-                    min_ndc=ask_ndc(args.min_ndc)
-                    if min_ndc is None:
-                        rec[13]="SKIPPED"
-                        break
-                result=sample(vals,lo,hi,digits,ck,target,min_ndc,rng)
-                if result is None:
-                    print("No validated sample for both targets at this precision. Choose other targets or skip.")
-                    continue
-                generated,sm=result
-                for row,value in enumerate(generated,5):
-                    cell=ws.cell(row,col)
-                    # No mutation of the original cell, its comment or format.
-                    lineage.append([ws.title,cell.coordinate,cell.value,value,
-                                    f"SYNTHETIC TEST ONLY — Target R&R < {target:g}%; minimum NDC {min_ndc}."])
-                rec[7:14]=[target,min_ndc,*(sm[key] for key in METRICS),sm["ndc"],"SYNTHETIC_VALIDATED"]
-                rec[14]+=("; " if rec[14] else "")+precision_note([ws.cell(row,col) for row in range(5,95)],digits)+f"; synthetic legacy study %={sm['legacy_study_pct']}; synthetic ranges above UCL={sm['ranges_above_ucl']}"
-                rec[16]=diagnostic_text(sm)
-                if target-worst(sm)>0.10:
-                    print("Note: rounded sample is below the preferred target band; maximum and NDC still met.")
-                print(f"Validated synthetic: study={fmt(sm['grr_study_pct'])}, tolerance={fmt(sm['grr_tolerance_pct'])}, QS9000={fmt(sm['legacy_rr_pct'])}, NDC={sm['ndc']} (minimum {min_ndc}) | target margin: {target-worst(sm):.4g} pp")
-                break
-        if not records:
-            raise ValueError("No characteristics found.")
-        marked_copy(wb,ws,records,HEADERS,dest,seed,source,lineage)
-        print("\nResult:",dict(Counter(r[13] for r in records)))
-        print("Audit copy:",dest)
-        print("Original worksheets unchanged. See SYNTHETIC TEST AUDIT for all audit and simulation data.")
-    finally:
-        wb.close()
-
+def nearest(mean,lo,hi):
+    return min([d for d in (mean-lo if lo is not None else None,hi-mean if hi is not None else None) if d is not None],default=None) if mean is not None else None
 
 def main():
-    parser=args_for(__doc__)
-    parser.add_argument("--max-rr",type=float,default=10.0,help="Audit maximum R&R in percent")
-    parser.add_argument("--default-target",type=float,default=9.5,help="Default synthetic maximum in percent")
-    parser.add_argument("--min-ndc",type=int,default=5)
-    args=parser.parse_args()
-    if not (0<args.max_rr<100 and 0<args.default_target<100 and args.min_ndc>=1):
-        parser.error("Require percentage values between 0 and 100 and positive minimum NDC.")
-    return run_batch(args)
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('input',nargs='?',type=Path,default=Path.cwd(),help='Original report or folder (default: current folder)')
+    p.add_argument('--output-dir',type=Path)
+    p.add_argument('--list-only',action='store_true',help='List matching reports without writing audit files')
+    p.add_argument('--max-rr',type=float,default=10,help='Percent, strict upper limit for R&R')
+    p.add_argument('--min-ndc',type=int,default=5)
+    p.add_argument('--min-dr',type=float,default=None,help='Optional independently approved DR review threshold')
+    p.add_argument('--min-sicc',type=float,default=None,help='Optional independently approved SICC review threshold')
+    p.add_argument('--non-interactive',action='store_true')
+    a=p.parse_args()
+    if not math.isfinite(a.max_rr) or not 0<a.max_rr<=100 or a.min_ndc<1: p.error('Invalid R&R/NDC limits')
+    if a.min_dr is not None and (not math.isfinite(a.min_dr) or a.min_dr<0): p.error('Invalid DR threshold')
+    if a.min_sicc is not None and (not math.isfinite(a.min_sicc) or a.min_sicc>1): p.error('Invalid SICC threshold')
+    if a.input.is_dir():
+        sources=sorted(f for f in a.input.rglob('*.xlsx') if not f.name.casefold().startswith(('~$','base_','rr_stage_')) and not f.is_symlink() and not any(t in f.name.casefold() for t in ('synthetic_test','synthetic test','synthetic-test')) and any(t in f.stem.casefold() for t in ('rr','randr','r&r')))
+    else: sources=[a.input]
+    if not sources: p.error('No original R&R reports found')
+    if a.list_only:
+        for source in sources: print(source)
+        return 0
+    failed=False
+    for source in sources:
+        try: audit(source,a)
+        except (ValueError, KeyError, OSError) as exc: print(f'ERROR {source}: {exc}');failed=True
+    return int(failed)
 
+def audit(source,a):
+    wb=load_workbook(source,read_only=True,data_only=True)
+    try:
+        if 'SYNTHETIC TEST AUDIT' in wb.sheetnames: raise ValueError('Use the original report, not a synthetic workbook')
+        if SHEET not in wb.sheetnames: raise ValueError('Measurement sheet missing')
+        ws=wb[SHEET]; rows=list(ws.iter_rows(min_row=1,max_row=328,values_only=True))
+        def get(r,c): return rows[r-1][c-1] if c<=len(rows[r-1]) else None
+        def d(r): return num(get(r,4))
+        if tuple(get(r,5) for r in (1,2,3)) not in [('Parameter','LSL','USL'),('Paraméter','LSL','USL')]: raise ValueError('Unexpected measurement sheet layout')
+        if tuple(d(r) for r in (243,244,245))!=(10,3,3): raise ValueError('Expected 10 parts × 3 trials × 3 operators')
+        k={r:d(r) for r in (233,234,235,239,240,241,282,283,284,285,286,323)}
+        if any(v is None or v<=0 for v in k.values()) or k[285]>1: raise ValueError('Invalid or uncached template constants')
+        method=get(281,4)
+        if method not in ('ABERLINK','A2/D3/D4','3 sigma'): raise ValueError(f'Unknown control-chart method: {method}')
+        factor_mode=method!='3 sigma'; target=None
+        print(f'{source.name}: Xbar/R method = {"A2/D3/D4" if factor_mode else "3 sigma"}')
+        # Only the configurable templates have the Cpk target block.
+        if get(264,5):
+            target=num(wb['GRAPHIQUES MSA']['B2'].value)
+        cols=[i for i in range(6,len(rows[0])+1) if get(1,i) is not None and str(get(1,i)).strip()]
+        if not cols: raise ValueError('No characteristics found')
+        # Formula-valued observations are not original literal measurement evidence.
+        # Inspect formula stream independently rather than trusting cached values.
+        fw=load_workbook(source,read_only=True,data_only=False)
+        try:
+            bad_formula=defaultdict(list)
+            for r,row in enumerate(fw[SHEET].iter_rows(min_row=5,max_row=104,max_col=max(cols)),5):
+                for c in cols:
+                    if row[c-1].data_type=='f': bad_formula[c].append(r)
+        finally: fw.close()
+        records=[]; grouped=defaultdict(list); cache_checks=Counter()
+        for c in cols:
+            letter=get_column_letter(c); name=str(get(1,c)); lo,hi=num(get(2,c)),num(get(3,c))
+            override=num(get(288,c)); resolution=num(get(320,c)); independent=num(get(324,c))
+            width=override if override is not None and override>0 else hi-lo if lo is not None and hi is not None and hi>lo else None
+            v=[num(get(r,c)) if r not in bad_formula[c] else None for r in range(5,105)]
+            raw=[x for x in v if x is not None];core=v[:90]; n=sum(x is not None for x in core)
+            def emit(row,metric,value,status='INFO',criterion='',action='',detail='',compare=True):
+                label=get(row,5) if isinstance(row,int) else None
+                cache=get(row,c) if isinstance(row,int) else None
+                rec=dict(characteristic=name,column=letter,cell=f'{letter}{row}' if isinstance(row,int) else row,metric=metric,template_label=label or '',value=value,status=status,criterion=criterion,recommended_action=action,detail=detail,cached_value=cache if compare else '',cache_status='NOT_CHECKED')
+                records.append(rec)
+                if status in ('FLAG','REVIEW','UNDEFINED'): grouped[c].append(rec)
+                # Compare numerical recalculation against stored formula cache. Percent rows use Excel fractions.
+                if compare and isinstance(row,int) and num(value) is not None:
+                    cached=num(cache); scale=100 if row in range(132,144) or row==151 else 1
+                    if cached is None:
+                        rec['cache_status']='MISSING_OR_NONNUMERIC';cache_checks['unavailable']+=1
+                    elif math.isclose(value,cached*scale,rel_tol=1e-8,abs_tol=1e-9):
+                        rec['cache_status']='MATCH';cache_checks['matched']+=1
+                    else:
+                        rec['cache_status']='MISMATCH';cache_checks['mismatch']+=1
+                        mismatch=dict(rec,metric=metric+' cache comparison',status='REVIEW',criterion='Recalculated value equals saved result',recommended_action='Open in Excel, recalculate and verify formulas/source mapping before relying on report.',detail=f'Recalculated={value}; cached={cached*scale}')
+                        records.append(mismatch);grouped[c].append(mismatch)
+            def high(row,label,value,limit,action,na=False):
+                status='N/A' if value is None and na else 'UNDEFINED' if value is None else 'FLAG' if value>=limit else 'PASS'
+                emit(row,label,value,status,f'< {limit:g}',action)
+            def low(row,label,value,limit,action): emit(row,label,value,'UNDEFINED' if value is None else 'FLAG' if value<limit else 'PASS',f'>= {limit:g}',action)
+            def zero(row,label,value,action,detail='',na=False): emit(row,label,value,'N/A' if value is None and na else 'UNDEFINED' if value is None else 'FLAG' if value else 'PASS','= 0',action,detail)
+            def info(row,label,value): emit(row,label,value,'INFO' if value is not None else 'N/A')
+            if '_NA' in name.upper(): emit('name','Applicability marker',name,'REVIEW','Confirm applicability','Verify component applicability and instrument sentinel definitions; document exclusion only if authorized.',compare=False)
+            if lo is not None and hi is not None and hi<=lo: emit('spec','Specification order',f'{lo}, {hi}','FLAG','USL > LSL','Verify against approved drawing / specification.',compare=False)
+            for row,label,x in [(288,'Tolerance width override',override),(320,'Instrument resolution',resolution),(324,'Independent product SD',independent)]:
+                entered=get(row,c)
+                emit(row,label,x,'N/A' if entered in (None,'') else 'FLAG' if x is None or x<=0 else 'INFO','Optional positive numeric input','Verify approved value and units; do not infer from desired result.',compare=False)
+            emit(112,'Core count',n,'PASS' if n==90 else 'FLAG','= 90','Recover missing original readings or repeat the study.',', '.join(f'{letter}{i+5}' for i,x in enumerate(core) if x is None))
+            emit(113,'Completeness','COMPLETE' if n==90 else 'INCOMPLETE','PASS' if n==90 else 'FLAG','90 literal finite readings','Verify original study records.',compare=False)
+            info(114,'LSL',lo);info(115,'USL',hi);info(116,'Tolerance width',width)
+            info(252,'Total readings',len(raw));info(253,'Extra readings',len(raw)-n)
+            if bad_formula[c]: emit('input','Formula-valued input',len(bad_formula[c]),'FLAG','Literal observations only','Recover verified original measurements.',str(bad_formula[c]),False)
+            rawmean=st.mean(raw) if raw else None; rawsd=st.stdev(raw) if len(raw)>1 else None
+            info(256,'Pooled mean',rawmean);info(257,'Pooled sample SD',rawsd)
+            distance=nearest(rawmean,lo,hi); cap=distance/(3*rawsd) if distance is not None and rawsd is not None and rawsd>0 else None
+            rawmax=distance/(3*target) if target and target>0 and distance is not None and distance>0 else None
+            if get(264,5):
+                info(265,'Raw maximum allowed sigma',rawmax);info(266,'Pooled capability ratio',cap)
+                emit(267,'Pooled target assessment',cap,'N/A' if target is None or target<=0 or (lo is None and hi is None) else 'UNDEFINED' if cap is None else 'FLAG' if cap<target else 'PASS',f'>= {target} (descriptive only)','Verify target, measurement process and representative independent production data; do not treat R&R readings as production Cpk.',compare=False)
+            chart_sd=rawmax if get(264,5) else rawsd
+            u=rawmean+3*chart_sd if rawmean is not None and chart_sd is not None else None;l=rawmean-3*chart_sd if u is not None else None
+            info(258,'Raw chart UCL',u);info(259,'Raw chart LCL',l)
+            rawout=sum(x>u or x<l for x in raw) if u is not None else None
+            zero(268 if get(264,5) else 'raw','Raw chart points outside limits',rawout,'Investigate recorded values and chart basis; verify process conditions.',','.join(f'{letter}{i+5}' for i,x in enumerate(v) if x is not None and u is not None and (x>u or x<l)),True)
+            if get(264,5):
+                info(274,'Raw statistical UCL',rawmean+3*rawsd if rawsd is not None else None);info(275,'Raw statistical LCL',rawmean-3*rawsd if rawsd is not None else None)
+            if n!=90:
+                for row in list(range(117,159))+list(range(290,313))+[321,322,325,326]:
+                    emit(row,'Study result unavailable',None,'N/A','Complete 90-reading study first',compare=False)
+                continue
+            groups=[[core[o*30+t*10+p] for t in range(3)] for o in range(3) for p in range(10)]
+            means=[st.mean(g) for g in groups]; ranges=[max(g)-min(g) for g in groups]
+            ops=[st.mean(means[o*10:o*10+10]) for o in range(3)];opr=[st.mean(ranges[o*10:o*10+10]) for o in range(3)]
+            parts=[st.mean(means[o*10+p] for o in range(3)) for p in range(10)]
+            mean=st.mean(core);rbar=st.mean(ranges);xd=max(ops)-min(ops);rp=max(parts)-min(parts)
+            ev=rbar*k[233];av=math.sqrt(max(0,(xd*k[234])**2-ev**2/30));grr=math.hypot(ev,av);pv=rp*k[235];tv=math.hypot(grr,pv)
+            for row,label,value in zip(range(117,132),['Grand mean','Average range','Operator A mean','Operator B mean','Operator C mean','Operator A average range','Operator B average range','Operator C average range','Operator mean difference','Part mean range','EV sigma','AV sigma','GRR sigma','PV sigma','TV sigma'],[mean,rbar,*ops,*opr,xd,rp,ev,av,grr,pv,tv]): info(row,label,value)
+            repeat='Investigate repeatability: instrument resolution, fixture, contact, environment and repeat procedure; remeasure after correction.'
+            repro='Investigate operator technique, setup and training; repeat study after standardization.'
+            general=repeat if ev>=av else repro
+            discrimination='Verify part identity and representative part spread; improve measurement repeatability/reproducibility and rerun.'
+            for row,metric,sigma,act in [(132,'EV study %',ev,repeat),(133,'AV study %',av,repro),(134,'GRR study %',grr,discrimination)]: high(row,metric,pct(sigma,tv),a.max_rr,act)
+            info(135,'PV study %',pct(pv,tv))
+            for row,metric,sigma,act in [(136,'EV tolerance %',ev,repeat),(137,'AV tolerance %',av,repro),(138,'GRR tolerance %',grr,general)]: high(row,metric,pct(k[239]*sigma,width),a.max_rr,act,width is None)
+            info(139,'PV tolerance %',pct(k[239]*pv,width))
+            for row,label,sigma in [(140,'EV contribution %',ev),(141,'AV contribution %',av),(142,'GRR contribution %',grr),(143,'PV contribution %',pv)]:
+                x=100*(sigma/tv)**2 if tv else None
+                if row==143: info(row,label,x)
+                else: high(row,label,x,a.max_rr**2/100,general if row==142 else repeat if row==140 else repro)
+            rawndc=k[286]*pv/grr if grr>0 else None;ndc=max(1,math.floor(rawndc)) if rawndc is not None else None
+            low(144,'NDC',ndc,a.min_ndc,discrimination)
+            for row,label,x in [(145,'Tolerance R&R status',pct(k[239]*grr,width)),(158,'Study R&R status',pct(grr,tv))]:
+                status='NO VARIATION' if tv==0 else 'N/A' if x is None else 'CAPABLE' if x<10 else 'REVIEW REQUIRED' if x<30 else 'NOT CAPABLE'
+                emit(row,label,status,'UNDEFINED' if tv==0 else 'N/A' if x is None else 'PASS' if x<10 else 'REVIEW' if x<30 else 'FLAG','Template: <10% capable; <30% review; >=30% not capable',general,compare=False)
+            xhalf=k[283]*rbar if factor_mode else 3*ev/math.sqrt(3);ucl=k[284]*rbar if factor_mode else rbar+3*k[241]*ev;lcl=0 if factor_mode else max(0,rbar-3*k[241]*ev)
+            for row,label,value in [(146,'Subgroup mean UCL',mean+xhalf),(147,'Subgroup mean LCL',mean-xhalf),(148,'Range UCL',ucl),(149,'Range LCL',lcl)]:info(row,label,value)
+            outs=[i for i,x in enumerate(means) if x>mean+xhalf or x<mean-xhalf];bad=[i for i,x in enumerate(ranges) if x>ucl];below=[i for i,x in enumerate(ranges) if x<lcl]
+            refs=lambda ix:'; '.join(f'{"ABC"[i//10]}/part {i%10+1}: '+','.join(f'{letter}{5+(i//10)*30+t*10+i%10}' for t in range(3)) for i in ix)
+            info(150,'Means outside Xbar limits',len(outs));low(151,'Means outside Xbar limits %',100*len(outs)/30,100*k[285],discrimination)
+            zero(152,'Ranges above UCL',len(bad),repeat,refs(bad));zero('range LCL','Ranges below LCL',len(below),repeat,refs(below))
+            oo=[i for i,x in enumerate(core) if (lo is not None and x<lo) or (hi is not None and x>hi)]
+            zero(153,'Core readings outside specification',len(oo) if lo is not None or hi is not None else None,'Verify drawing, units and original readings; investigate nonconforming product; retain evidence.',','.join(f'{letter}{i+5}' for i in oo),True)
+            ret=rbar/k[240];vr=ret**2;hm=k[282]*ret/math.sqrt(30);hr=k[282]*k[241]*ret/math.sqrt(10)
+            for row,label,value in [(154,'Operator mean UCL',mean+hm),(155,'Operator mean LCL',mean-hm),(156,'Operator range UCL',max(0,rbar+hr)),(157,'Operator range LCL',max(0,rbar-hr))]:info(row,label,value)
+            for i,x in enumerate(means):info(160+i,f'Subgroup mean {"ABC"[i//10]}/{i%10+1}',x)
+            for i,x in enumerate(ranges):emit(191+i,f'Subgroup range {"ABC"[i//10]}/{i%10+1}',x,'FLAG' if i in bad or i in below else 'PASS',f'{lcl:g} <= range <= {ucl:g}',repeat,refs([i]))
+            for i,x in enumerate(parts):info(222+i,f'Part {i+1} mean',x)
+            if get(264,5):
+                dist=nearest(mean,lo,hi);sm=dist/(3*target) if target and target>0 and dist is not None and dist>0 else None
+                for row,label,value in [(269,'Study max allowed sigma',sm),(270,'Subgroup target UCL',mean+3*sm/math.sqrt(3) if sm is not None else None),(271,'Subgroup target LCL',mean-3*sm/math.sqrt(3) if sm is not None else None),(272,'Operator target UCL',mean+3*sm/math.sqrt(30) if sm is not None else None),(273,'Operator target LCL',mean-3*sm/math.sqrt(30) if sm is not None else None)]:info(row,label,value)
+                if sm is not None:
+                    zero('target Xbar','Subgroup means outside capability target band',sum(abs(x-mean)>3*sm/math.sqrt(3) for x in means),discrimination)
+                    zero('target operator','Operator means outside capability target band',sum(abs(x-mean)>3*sm/math.sqrt(30) for x in ops),repro)
+            sm=st.stdev(parts);obs=sm**2+8/9*vr;used=independent**2 if independent is not None and independent>0 else obs;true=max(0,used-vr)
+            dr=math.sqrt(max(0,2*used/vr-1)) if vr>0 else None;sicc=1-vr/used if used>0 else None
+            for row,label,x in [(290,'EMP retest sigma',ret),(291,'EMP retest variance',vr),(292,'EMP operator mean error',ret/math.sqrt(30)),(293,'EMP range SD',k[241]*ret),(294,'EMP average range SD',k[241]*ret/math.sqrt(10)),(295,'Part mean SD',sm),(296,'Part mean variance',sm**2),(297,'Variance correction',8/9),(298,'Observed product variance',obs),(299,'Estimated true product variance',true)]:info(row,label,x)
+            for row,label,x,limit in [(300,'DR',dr,a.min_dr),(301,'SICC',sicc,a.min_sicc)]:
+                if limit is not None: low(row,label,x,limit,discrimination)
+                else: emit(row,label,x,'UNDEFINED' if x is None else 'REVIEW' if (row==301 and x<0) or (row==300 and 2*used/vr-1<0) else 'INFO','Descriptive; no automatic approval cutoff',discrimination)
+            bias=[i for i,x in enumerate(ops) if x>mean+hm or x<mean-hm];rop=[i for i,x in enumerate(opr) if x>rbar+hr or x<max(0,rbar-hr)]
+            zero(302,'EMP operator mean signals',len(bias),repro,','.join('ABC'[i] for i in bias));zero(303,'EMP operator range signals',len(rop),repeat,','.join('ABC'[i] for i in rop))
+            for row,label,value,flag,act in [(304,'Relative operator bias assessment','BIAS SIGNAL' if bias else 'NO SIGNAL',bool(bias),repro),(305,'Operator repeatability assessment','UNSTABLE' if len(rop)>1 else 'RETRAIN' if rop else 'NO SIGNAL',bool(rop),repeat),(306,'Part discrimination assessment','LOW DISCRIMINATION' if len(outs)/30<k[285] else 'DISCRIMINATES',len(outs)/30<k[285],discrimination)]:emit(row,label,value,'FLAG' if flag else 'PASS','Template assessment',act,compare=False)
+            info(307,'Unrounded NDC',rawndc)
+            for i,x in enumerate(ops):info(308+i,f'Operator {"ABC"[i]} deviation',x-mean)
+            info(311,'Outside specification count',len(oo) if lo is not None or hi is not None else None);info(312,'Readings per part',9)
+            info(321,'EMP possible error',k[323]*ret);info(322,'Effective decision increment',max(resolution,k[323]*ret) if resolution is not None and resolution>0 else None);info(325,'EMP variance used',used);info(326,'Variance source','INDEPENDENT SAMPLE' if independent is not None and independent>0 else 'STUDY PART MEANS')
+            lev=rbar*3.05;lav=math.sqrt(max(0,(xd*2.7)**2-lev**2/30));lg=math.hypot(lev,lav);lp=rp*1.62;lt=math.hypot(lg,lp)
+            lw=hi-lo if lo is not None and hi is not None and hi>lo else None
+            # CAPA QS9000 suppresses tolerance ratios for constant studies.
+            base=20*(c-6)
+            for label,x,offset in [('EV',lev,4),('AV',lav,6),('GRR',lg,8),('PV',lp,10),('TV',lt,12)]:
+                info(f'CAPA QS9000!E{base+offset}',f'Legacy {label} (5.15 sigma method)',x)
+                if label!='TV':
+                    ref=f'CAPA QS9000!I{base+offset-1}'
+                    ratio=pct(x,lw) if max(core)>min(core) else None
+                    if label=='PV':info(ref,'Legacy PV tolerance %',ratio)
+                    else:high(ref,f'Legacy {label} tolerance %',ratio,a.max_rr,repeat if label=='EV' else repro if label=='AV' else general,lw is None)
+            info('QS9000','Derived legacy study % (not template acceptance metric)',pct(lg,lt))
+        # Write every metric, not just failures, before prompting.
+        out=a.output_dir or source.parent;out.mkdir(parents=True,exist_ok=True)
+        stem=source.stem; report=out/f'{stem}_FULL_AUDIT.csv'; plan=out/f'{stem}_ACTION_PLAN.csv'
+        if report.exists() or plan.exists():
+            import time
+            suffix=str(time.time_ns());report=out/f'{stem}_{suffix}_FULL_AUDIT.csv';plan=out/f'{stem}_{suffix}_ACTION_PLAN.csv'
+        with report.open('w',encoding='utf-8-sig',newline='') as f:
+            writer=csv.DictWriter(f,fieldnames=list(records[0]));writer.writeheader();writer.writerows(records)
+        flagged=report.with_name(report.name.replace('_FULL_AUDIT.csv','_FLAGS.csv'))
+        with flagged.open('w',encoding='utf-8-sig',newline='') as f:
+            writer=csv.DictWriter(f,fieldnames=list(records[0]));writer.writeheader()
+            writer.writerows(r for rs in grouped.values() for r in rs)
+        print(f'Flagged metrics: {flagged}')
+        print(f'{source.name}: {len(cols)} characteristics; {len(grouped)} with flags/review/undefined; {dict(Counter(r["status"] for r in records))}\nMetrics: {report}')
+        print('Numeric cache comparisons:',dict(cache_checks))
+        if cache_checks['unavailable']:
+            print('WARNING: Missing/non-numeric Excel caches are not verified; open and recalculate in Excel to compare saved results.')
+        if a.non_interactive:return
+        print('Choose corrective actions for real measurements. No data will be altered. Enter = accept proposed action; s = skip; c = custom action; q = stop prompts and save plan.')
+        with plan.open('w',encoding='utf-8-sig',newline='') as f:
+            fields=['characteristic','column','cell','metric','value','status','criterion','recommended_action','detail','decision','user_action']
+            writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore');writer.writeheader();stop=False
+            for i,(c,rs) in enumerate(grouped.items(),1):
+                print(f'\n[{i}/{len(grouped)}] {rs[0]["characteristic"]} ({rs[0]["column"]}) — {len(rs)} signals')
+                for r in rs:print(f'  {r["cell"]} {r["metric"]}: {r["value"]} [{r["status"]}] {r["criterion"]}\n    Proposed: {r["recommended_action"]}\n    Detail: {r["detail"]}')
+                while True:
+                    try: mode=input('Review [a=accept all proposed actions / s=defer all / Enter=individual / q=stop]: ').strip().lower()
+                    except (EOFError,KeyboardInterrupt):mode='q'
+                    if mode in ('a','s','','q'):break
+                if mode=='q':break
+                if mode in ('a','s'):
+                    for r in rs:writer.writerow(dict(r,decision='PLANNED' if mode=='a' else 'DEFERRED',user_action=r['recommended_action'] if mode=='a' else ''))
+                    f.flush();continue
+                for r in rs:
+                    print(f'\n{r["metric"]}: {r["recommended_action"]}\n{r["detail"]}')
+                    while True:
+                        try: choice=input('Action [Enter/s/c/q]: ').strip().lower()
+                        except (EOFError,KeyboardInterrupt):choice='q'
+                        if choice in ('','s','c','q'):break
+                    if choice=='q':stop=True;break
+                    action=r['recommended_action'] if not choice else ''
+                    if choice=='c':
+                        try:action=input('Document corrective action: ').strip()
+                        except (EOFError,KeyboardInterrupt):stop=True;break
+                    writer.writerow(dict(r,decision='DEFERRED' if choice=='s' else 'PLANNED',user_action=action));f.flush()
+                if stop:break
+        print(f'Action plan: {plan}. Original workbook unchanged.')
+    finally: wb.close()
 
-if __name__=="__main__":
-    sys.exit(main())
+if __name__=='__main__': raise SystemExit(main())
