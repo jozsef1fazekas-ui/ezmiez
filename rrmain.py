@@ -5,7 +5,6 @@ Run from any working directory. Input folders 1..10 (or 01..10) are next to the 
 """
 from pathlib import Path
 from dataclasses import dataclass, replace
-from copy import copy
 from datetime import date
 import argparse
 import csv
@@ -14,7 +13,6 @@ import traceback
 import os
 import tempfile
 import re
-
 DEPENDENCY_ERROR = None
 try:
     from openpyxl import load_workbook
@@ -28,18 +26,15 @@ try:
                                   write_limit_audit, check_review)
 except ImportError as exc:
     DEPENDENCY_ERROR = exc
-
 ROOT = (Path(sys.executable) if getattr(sys, "frozen", False)
         else Path(__file__)).resolve().parent
 
 SHARED_TEMPLATE_DIR = Path('\\\\nas1\\minbizt4\\!Felhasználók\\Fazekas\\cpk&randr\\to_be_used\\current___dynamic')
 TEMPLATE_NAMES = ('base_RR_6sigma_MSA4_A4_EMP_EN.xlsx', 'base_RR_6sigma_MSA4_A4_EMP_HU.xlsx', 'base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx', 'base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx')
-
 SHEET_NAME = "FICHIER DE MESU"
 RECAP_SHEET = "RECAPITULAT"
 GRAPH_SHEET = "GRAPHIQUES MSA"
 EMP_INPUT_ROWS = (288, 320, 324)
-
 
 def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
     """Select a BASE workbook once per run; NAS first, visible local fallback."""
@@ -52,7 +47,6 @@ def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
             except OSError:
                 continue
         return None
-
     if explicit is not None:
         explicit = Path(explicit).expanduser()
         # An explicit existing path wins. A bare supported filename also works.
@@ -66,7 +60,6 @@ def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
             raise ValueError(f"Excel template not found: {explicit}")
         print(f"Selected template: {selected}")
         return selected
-
     candidates = [locate(name) for name in TEMPLATE_NAMES]
     print(f"\nTemplate directory: {template_dir}")
     for i, (name, path) in enumerate(zip(TEMPLATE_NAMES, candidates), 1):
@@ -90,7 +83,6 @@ def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
                 return selected
         print("Choose the number of an available template, or Q to cancel.")
 
-
 FOLDER_COUNT = 10
 FILES_PER_FOLDER = 10                 # 10 ordered parts per trial block; 10th block is extra
 CORE_SLOTS = 9 * FILES_PER_FOLDER
@@ -102,7 +94,6 @@ DEBUG = True
 def log(msg):
     if DEBUG:
         print(f"[DEBUG] {msg}")
-
 PROCESS_STEP_NAMES = frozenset({
     "ARDUINO_COMM_CLOSE",
     "ARDUINO_COMM_OPEN",
@@ -152,14 +143,12 @@ PROCESS_STEP_NAMES = frozenset({
     "TRI13V5_TAIL",
     "TRI13V5_TI",
 })
-
 SPLIT_COORDINATE_PATTERN = re.compile(
     r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)_[XY]$", re.I
 )
 
 class ReviewCancelled(Exception):
     """The user deliberately stopped generation; not a processing failure."""
-
 
 def choose_characteristic_action(mode):
     """Continue safely, skip a row, or stop the run without a fatal error."""
@@ -181,7 +170,6 @@ def choose_characteristic_action(mode):
         if answer in ("n", "no", "q", "quit", "stop", "cancel"):
             return "cancel"
         print("  Enter Y, I, S or N.")
-
 
 def review_characteristic_mismatches(samples, signature_of, measurement_of,
                                      gravir_predicate, auto_gravir, mode, audit_path,
@@ -206,7 +194,7 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
                            if actual != expected]
             if differences:
                 limit_differences = sum(actual[2:] != expected[2:]
-                                        for _, _, actual in observed)
+                                        for _, _, actual in differences)
                 issue = ("Inconsistent raw LSL/USL between DCLs" if limit_differences
                          else "Inconsistent nominal between DCLs")
                 path, _, actual = differences[0]
@@ -258,14 +246,12 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
               f"skipped: {sum(v == 'skip' for v in decisions.values())}")
     return decisions
 
-
 def is_gravir_identifier(rec):
     """Recognize the same GRAVIR text identifier as the Cpk builder."""
     return (rec.name == "[GRAVIR]" and rec.lower == rec.upper == "0"
             and re.fullmatch(r"[A-Za-z0-9]+", rec.nominal) is not None
             and re.search(r"[A-Za-z]", rec.nominal) is not None
             and re.search(r"[0-9]", rec.nominal) is not None)
-
 
 def classify_spec(rec, index, policy, ignore_gravir_identifier=False):
     """Match the checked Cpk classification without changing shared policy."""
@@ -287,7 +273,6 @@ def classify_spec(rec, index, policy, ignore_gravir_identifier=False):
             and spec.lsl is None and spec.usl is None):
         return spec, "coordinate"
     return spec, "measurement"
-
 @dataclass(frozen=True)
 class Record:
     name: str
@@ -305,7 +290,6 @@ def measurement(raw):
     if n is not None:
         return n
     return None if raw.strip().lower() in MISSING else raw
-
 def read_dcl(path):
     """Single header record; never discard the first measurement."""
     records = []
@@ -326,7 +310,6 @@ def read_dcl(path):
     if not records:
         raise ValueError(f"{path}: no measurement records")
     return records
-
 def write_table(path, rows, delimiter=";"):
     with path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, delimiter=delimiter, lineterminator="\n")
@@ -337,7 +320,6 @@ def set_cell(ws, r, c, value):
     cell.value = value
     if isinstance(value, str):
         cell.data_type = "s"          # literal text, not an Excel formula
-
 @dataclass(frozen=True)
 class ReportHeader:
     product_name: str
@@ -353,7 +335,6 @@ def prompt_required(prompt):
             return value
         print("Please enter a nonempty value without invalid control characters.")
 
-
 def prompt_report_header():
     return ReportHeader(
         prompt_required("Product name: "),
@@ -361,7 +342,6 @@ def prompt_report_header():
         prompt_required("Measurement tool name: "),
         date.today(),
     )
-
 
 def report_filename(product_name):
     if product_name is None:
@@ -372,13 +352,11 @@ def report_filename(product_name):
             .decode("utf-16-le", errors="ignore").rstrip(" .")) or "Product"
     return f"RR_{safe}.xlsx"
 
-
 def existing_reports(root):
     return {p for p in root.iterdir() if p.is_file() and
             re.fullmatch(r"(?:generated__rr_\d+_\d+|RR_.+)\.xlsx",
                          p.name, re.IGNORECASE)
             and not p.name.casefold().startswith("rr_stage_")}
-
 
 def populate_report_header(recap, header):
     for r, value in enumerate((header.product_name, header.product_id,
@@ -386,14 +364,12 @@ def populate_report_header(recap, header):
         set_cell(recap, r, 11, value)
     recap["K4"].number_format = "yyyy-mm-dd"
 
-
 def numbered_folder(root, folder_no):
     plain = root / str(folder_no)
     padded = root / f"{folder_no:02d}"
     if plain != padded and plain.is_dir() and padded.is_dir():
         raise ValueError(f"Both {plain} and {padded} exist; keep one directory for each sample number")
     return plain if plain.is_dir() else padded if padded.is_dir() else plain
-
 
 def discover(root, allow_incomplete):
     slots = []
@@ -435,7 +411,6 @@ def discover(root, allow_incomplete):
     if not any(slots):
         raise ValueError("No DCL files found in numbered folders 1..10")
     return slots
-
 def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=None,
             mismatch_mode="ask", mismatch_audit_path=None):
     reference = None
@@ -516,7 +491,6 @@ def collect(slots, policy=None, ignore_gravir_identifier=False, gravir_audit=Non
             raise ValueError(f"Characteristic #{i} {rec.name}: {e}") from e
     return reference, raw, values, specs, classifications
 
-
 def write_audit(root, slots, records, specs):
     write_table(root/"rr_sources.csv", [
         ["excel_row", "folder", "repeat_slot", "file"],
@@ -526,7 +500,6 @@ def write_audit(root, slots, records, specs):
     ], ",")
     write_limit_audit(root/"rr_limit_audit.csv",
                       ((r.name, r.nominal, r.lower, r.upper) for r in records), specs)
-
 def write_characteristic_audit(root, records, values, specs, classifications, slots, product_name=None):
     """Distinguish numeric-study candidates from excluded/preview columns."""
     rows = []
@@ -570,7 +543,6 @@ def write_characteristic_audit(root, records, values, specs, classifications, sl
         *rows], ",")
     return rows
 
-
 def write_intermediates(root, records, raw, specs):
     # Keep the original transposed limits format, and merged test rows.
     columns = [
@@ -588,7 +560,6 @@ def write_intermediates(root, records, raw, specs):
         if folder.is_dir():
             a, b = j*FILES_PER_FOLDER, (j+1)*FILES_PER_FOLDER
             write_table(folder/"output_multi_col.txt", (row[a:b] for row in raw))
-
 def resolved_units(records, raw, ignore_gravir_identifier=False, classifications=None):
     """Resolve units from actual readings and nominal values; no unit conversion."""
     result = []
@@ -603,7 +574,6 @@ def resolved_units(records, raw, ignore_gravir_identifier=False, classifications
             raise ValueError(f"{rec.name}: conflicting units {sorted(units)}")
         result.append(next(iter(units), None))
     return result
-
 
 def validate_template(wb):
     """Check the known BASE layout before clearing characteristic-specific cells."""
@@ -641,7 +611,6 @@ def clear_chart_caches(graph):
                         if ref is not None and getattr(ref, "f", None):
                             setattr(ref, cache_name, None)
 
-
 def merge_print_note(graph, row, text, height=28):
     """Merge only known unused cells on a report note row, not chart data."""
     if any(graph.cell(row, c).value is not None for c in (2, 3)):
@@ -652,10 +621,8 @@ def merge_print_note(graph, row, text, height=28):
     cell.alignment = Alignment(vertical="center", wrap_text=True)
     graph.row_dimensions[row].height = max(graph.row_dimensions[row].height or 15, height)
 
-
 def configure_graph_print(graph, emp, configurable, has_preview_columns):
     """A4 portrait, separate print regions, matching the original A4 chart layout.
-
     Fixed scale (rather than fitting the whole sheet) keeps each report region
     readable. Chart source tables and dropdown helper columns are not printed.
     """
@@ -719,10 +686,8 @@ def configure_graph_print(graph, emp, configurable, has_preview_columns):
         graph.oddFooter.left.text = "Ellenőrizendő oszlopok / Review columns: rr_characteristic_audit.csv"
         graph.oddFooter.left.size = 8
 
-
 def guard_legacy_results(wb, n, excluded=()):
     """Keep valid legacy estimators, but do not turn missing inputs into zeros.
-
     Apply in the generated report after layout expansion; the BASE is read-only.
     The legacy tolerance ratios require 90 numeric core readings, nonconstant
     readings and two ordered numeric limits. Descriptive EV/AV/PV statistics
@@ -781,17 +746,6 @@ def guard_legacy_results(wb, n, excluded=()):
         for r in (153, 311, *((265, 266, 267, 269, 270, 271, 272, 273)
                                if ws.cell(267, FIRST_COL+i).data_type == "f" else ())):
             guard(ws.cell(r, FIRST_COL+i), engineering)
-    # The harmonised BASE has this 1,000-characteristic raw-data CF range.
-    # Extend it when a larger study is generated; preserve its relative origin.
-    cf = valeo.conditional_formatting
-    original = list(cf._cf_rules.items())
-    cf._cf_rules.clear()
-    for key, rules in original:
-        if str(key.sqref) == "D13:M39985":
-            key = copy(key)
-            key.sqref = f"D13:M{40*(n-1)+25}"
-        cf._cf_rules.setdefault(key, []).extend(rules)
-
 
 def generate_workbooks(root, template, records, values, specs, classifications, staged_files, header, units=None):
     outputs = []
@@ -844,7 +798,6 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
             else:
                 for r, v in enumerate(values[i], FIRST_ROW):
                     set_cell(ws, r, c, v)
-
         # Number recap rows by global characteristic position.
         recap = wb[RECAP_SHEET]
         populate_report_header(recap, header)
@@ -876,7 +829,6 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
         for offset in range(end):
             recap.cell(8 + offset, 13).value = (
                 start + offset + 1 if start + offset < end and classifications[start+offset] != "skipped" else None)
-
         # Select the first complete numeric characteristic, or the first imported one.
         candidates = [i for i in range(start, end)
                       if classifications[i] not in ("process", "categorical", "skipped")
@@ -891,7 +843,6 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
         for validation in graph.data_validations.dataValidation:
             if str(validation.sqref) == "B3" and validation.type == "list":
                 validation.formula1 = f"$R$5:$R${4 + end - start}"
-
         preview = any(classifications[i] in ("process", "categorical") or
                       not all(isinstance(v, (int, float)) for v in values[i])
                       for i in range(start, end))
@@ -924,7 +875,6 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                 "The existing report was not replaced.") from exc
         print(f"Created: {output.name}")
     return outputs
-
 def limit_review_specs(specs, strict=False):
     """Match the Cpk default without discarding reviewed limits or observations."""
     zero_width = {i for i, spec in enumerate(specs)
@@ -935,7 +885,6 @@ def limit_review_specs(specs, strict=False):
                    if i in zero_width else spec for i, spec in enumerate(specs)]
     return zero_width, audit_specs
 
-
 def enforce_limit_review(specs, zero_width, audit_specs, strict, accept_inferred):
     if strict:
         check_review(audit_specs, False)
@@ -944,7 +893,6 @@ def enforce_limit_review(specs, zero_width, audit_specs, strict, accept_inferred
     if zero_width:
         print(f"WARNING: {len(zero_width)} zero-width specifications; measurements and limits "
               "retained, engineering tolerance-based indices suppressed. Review rr_limit_audit.csv.")
-
 
 def main(argv=None):
     global DEBUG
@@ -1038,7 +986,6 @@ def main(argv=None):
     if any(row[3] != "NUMERIC_CANDIDATE" for row in audit_rows):
         print("WARNING: review rr_characteristic_audit.csv; not every column is eligible "
               "for tolerance-based numerical R&R. Template formulas may not handle blank inputs.")
-
     count = sum(x is not None for x in slots)
     review = [(i,r,s) for i,(r,s) in enumerate(zip(records,audit_specs),1) if s.review]
     print(f"DCL files: {count} | Characteristics: {len(records)} | "
@@ -1089,7 +1036,6 @@ def main(argv=None):
               + ", ".join(x.name for x in sorted(stale)))
     print(f"Done. {len(outputs)} workbook(s).")
     return outputs
-
 if __name__ == "__main__":
     exit_code = 0
     try:

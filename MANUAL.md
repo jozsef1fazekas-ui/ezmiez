@@ -2,27 +2,25 @@
 
 [Főoldal](README.md) · [Cpk](README_CPK.md) · [Gage R&R](README_RANDR.md) · [Sablonok](README_TEMPLATES.md) · [Wide export](README_WIDE_EXPORT.md) · [Rövidítések](ABBREVIATIONS.md)
 
-Ez az útmutató egy példa alapján mutatja be, hogyan készíthetsz Excel-riportot DCL mérési fájlokból, hogyan állíthatod be a PyCharm futtatási paramétereit, és hogyan használhatod ugyanezeket a kapcsolókat a Windows alatt elkészített EXE-fájlokkal.
-
-A példában a termék neve `DEMO_LED`, az azonosítója `DEMO-001`, a mérőeszköz azonosítója `ICT-01`. A mappák és a számértékek szemléltető adatok; a saját vizsgálatodban a tényleges adatokat és a jóváhagyott követelményeket használd.
+Ez a kézikönyv a DCL-fájlok előkészítésétől a riportok ellenőrzéséig vezeti végig a felhasználót, beleértve a PyCharm- és Windows EXE-indítást is. A példatermék `DEMO_LED`, termékazonosítója `DEMO-001`, mérőeszköze `ICT-01`. A példákban szereplő elérési utak, adatok és célértékek szemléltető jellegűek.
 
 ## 1. Előkészítés
 
-A példában a GitHubról letöltött projekt a `C:\Ezmiez` mappában van. A teljes eszközkészlethez Python 3.10 vagy újabb ajánlott. A PyCharmban válaszd ki a projekt Python-környezetét, majd a Terminal ablakban futtasd:
+A példák a `C:\Ezmiez` projektkönyvtárból indulnak. A teljes eszközkészlethez Python 3.10 vagy újabb ajánlott. A kiválasztott Python-környezetben telepítsd a függőségeket:
 
 ```powershell
 python -m pip install openpyxl pandas lxml
 ```
 
-Ha önálló Windows EXE-t is szeretnél készíteni:
+Windows EXE előállításához ezenfelül:
 
 ```powershell
 python -m pip install pyinstaller
 ```
 
-A `tolerance_policy.py` mindkét generátor közös modulja, az `rr_layout.py` az R&R generátoré. Ezeket nem kell külön elindítani. A `tolerance_config.json` fájlban a jóváhagyott tűrésértelmezés szerepel; ezt tartsd meg a programok mellett, vagy add meg külön a `--tolerance-config` kapcsolóval.
+A két riportgenerátor a `tolerance_policy.py` modult használja, az R&R elrendezéséért az `rr_layout.py` felel. Ezek nem önálló felhasználói indítóprogramok. A `tolerance_config.json` tartalmazza a DCL-tűrések értelmezésének beállításait. Jóváhagyott konfigurációt használj; egyedi fájl a `--tolerance-config` kapcsolóval választható ki.
 
-Javasolt mappaszerkezet:
+Példa a projekt és a mérési állományok elkülönítésére:
 
 ```text
 C:\Ezmiez\
@@ -31,27 +29,31 @@ C:\Ezmiez\
     rr_layout.py
     tolerance_policy.py
     tolerance_config.json
-    templates\             (helyi sablonok, ha szükséges)
+    cpk_measurement_audit.py
+    rr_measurement_audit.py
+    templates\
 C:\Measurements\
-    CPK\DEMO_LED\          (különálló gyártott darabok)
-    RR\DEMO_LED\raw\       (ismételt mérések eredeti fájljai)
-    RR\DEMO_LED\rr_rounds\ (rendezett mérési körök)
+    CPK\DEMO_LED\
+    RR\DEMO_LED\raw\
+    RR\DEMO_LED\rr_rounds\
+    Audit\
+C:\Tests\Synthetic\
 ```
 
-> [!IMPORTANT]
-> A Cpk és az R&R nem ugyanaz a vizsgálat. A Cpk-hoz különálló, a gyártást jól jellemző darabok mérései kellenek. Az R&R-hez ugyanazt a tíz fizikai darabot kell ismételten mérni. Ne tedd az R&R adatait a Cpk gyökérmappája alá, mert a Cpk-program az almappákat is feldolgozza.
-
-Ha a forrás már DCL, nincs szükség konverzióra. Tracey vagy HVCH Excel-export esetén előbb a megfelelő konvertert használd; a részletes lépések a [wide export útmutatóban](README_WIDE_EXPORT.md) és a [főoldalon](README.md) találhatók.
+- Cpk: a gyártási folyamatot reprezentáló, különböző darabok mérési eredményei.
+- R&R: ugyanazon tíz fizikai darab ismételt mérései három operátorral.
+- A Cpk generátor rekurzívan dolgozik; az R&R állományok és a szintetikus tesztek ne kerüljenek a Cpk bemeneti könyvtárába.
+- Tracey vagy HVCH export esetén előbb a megfelelő DCL-konvertert használd. A konverterek listája a [főoldalon](README.md), a wide export részletei a [külön útmutatóban](README_WIDE_EXPORT.md) találhatók.
 
 ## 2. Excel-sablon kiválasztása
 
-Az alapértelmezett hálózati sablonmappa:
+Az alapértelmezett elsődleges sablonkönyvtár:
 
 ```text
 \\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\current___dynamic
 ```
 
-Ha a hálózati mappában nincs meg a választott fájl, a program a saját `.py` vagy `.exe` fájlja mellett, majd az ottani `templates` almappában keresi. A menü megmutatja a megtalált útvonalat. A `NOT FOUND` jelzésű sablon nem választható ki, a `Q` megszakítja az indítást.
+A generátor a hálózati könyvtár után a saját script/EXE könyvtárában, majd annak `templates` almappájában keres. A konzol a ténylegesen megtalált útvonalat mutatja. `NOT FOUND` esetén az adott sablon nem használható, `Q` választással megszakítható a menü.
 
 | Cpk-menü | Sablonfájl |
 | ---: | --- |
@@ -66,13 +68,23 @@ Ha a hálózati mappában nincs meg a választott fájl, a program a saját `.py
 | 3 | `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` |
 | 4 | `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` |
 
-A példában mindkét vizsgálathoz magyar, beállítható célértékű sablont választunk. A `--template` kapcsolóval közvetlenül is megadhatod a sablonfájlt, így a menü kimarad. A `--template-dir` csak a sablonok keresési mappáját módosítja. A `--root` mindig a mérési adatok gyökérmappája.
+A `--root` a mérési adatok helye; a `--template-dir` a sablonok elsődleges keresési helye; a `--template` közvetlenül egy sablont választ. A következő példában a magyar konfigurálható Cpk sablon kerül kiválasztásra menü nélkül:
+
+```powershell
+python .\cpkmain.py --root "C:\Measurements\CPK\DEMO_LED" --template base_Cpk_configurable_target_HU.xlsx
+```
+
+### 2.1. Verziók együtt telepítése
+
+A frissített `cpkmain.py`, `rrmain.py`, `rr_layout.py` és a hét Excel-sablon együtt alkotják a formázási módosítás teljes változatát. Az új `rr_measurement_audit.py` külön, numerikus riportauditot biztosít. Tartsd meg a fájlneveket, és a hálózati BASE példányokat is cseréld le, különben a helyi frissítés ellenére régi sablon választható ki.
+
+A Python nem hoz létre, nem töröl, nem módosít és nem méretez át feltételes formázási szabályokat. A színek, prioritások, feltételek és alkalmazási tartományok kizárólag az Excel BASE fájlban karbantartandók. A normál cellastílusok, képletek és a riport szerkezete továbbra is igazíthatók a mérési adatokhoz.
 
 ## 3. Cpk-riport készítése – példa
 
-### 3.1. Mérési fájlok
+### 3.1. Bemenet
 
-Tegyük fel, hogy a gyártásból 50 különálló darabot mértünk meg, darabonként egy DCL-fájllal. A példában mindegyik fájl ugyanazokat a jellemzőket tartalmazza, azonos sorrendben és jóváhagyott tűrésekkel.
+A példavizsgálat 50 különböző gyártott darabhoz tartozó DCL-fájlt használ. Minden fájlban egyezzen a jellemzők azonosítása, sorrendje, mértékegysége és a jóváhagyott specifikáció.
 
 ```text
 C:\Measurements\CPK\DEMO_LED\
@@ -82,88 +94,72 @@ C:\Measurements\CPK\DEMO_LED\
     050.dcl
 ```
 
-A program legfeljebb 1000 jellemzőt és mappánként 200 mintát kezel. A megfelelő mintaszámot és mintavételi tervet a vizsgálat célja alapján kell meghatározni; az 50 itt csak példa.
+A Cpk generátor mappánként legfeljebb 1000 jellemzőt és 200 mintát kezel. A tényleges mintaszámot a mintavételi terv határozza meg, nem a sablon maximális mérete.
 
-### 3.2. Indítás PyCharmból
+### 3.2. PyCharm-konfiguráció
 
-Nyisd meg a **Run → Edit Configurations…** menüt. Hozz létre egy Python típusú konfigurációt (`+` → Python), vagy módosítsd a meglévőt.
+A Run → Edit Configurations menüben hozz létre Python futtatási konfigurációt:
 
-| Mező | Példa |
+| Mező | Beállítás |
 | --- | --- |
 | Name | `Cpk – DEMO_LED` |
 | Script path | `C:\Ezmiez\cpkmain.py` |
-| Python interpreter | A projekt Python-környezete |
+| Python interpreter | A telepített projektkörnyezet |
 | Working directory | `C:\Ezmiez` |
-| Parameters | Az alábbi sor |
-
-A **Parameters** (újabb PyCharm-verziókban esetleg **Script parameters**) mezőbe másold:
+| Parameters | Az alábbi kapcsolók |
 
 ```text
 --root "C:\Measurements\CPK\DEMO_LED" --characteristic-mismatch ask --ignore-gravir-identifier
 ```
 
-Ne írd elé a `python` parancsot vagy a script nevét. A `--root` külön megadása azért fontos, mert enélkül a generátor a script, illetve EXE saját mappájából indul, nem feltétlenül a PyCharm Working directory mezőjéből.
+A Parameters mezőben csak a kapcsolók szerepeljenek, a `python` és a script neve ne. A `--root` explicit megadása elkerüli, hogy a program a script vagy az EXE helyén keresse a mérési fájlokat.
 
-Kattints az **Apply → OK** gombra, majd indítsd a konfigurációt a Run gombbal.
-
-Ugyanez PowerShellből, a projekt mappájában:
+PowerShellből ugyanaz a futtatás:
 
 ```powershell
 python .\cpkmain.py --root "C:\Measurements\CPK\DEMO_LED" --characteristic-mismatch ask --ignore-gravir-identifier
 ```
 
-### 3.3. Mit kell megadni futás közben?
+### 3.3. Interaktív adatok és kimenet
 
-A konzolban a következőket válaszd vagy írd be (rövidített, szemléltető párbeszéd):
-
-```text
-Select template number (Q = cancel): 3
-Product designation: DEMO_LED
-Measurement equipment ID: ICT-01
-```
-
-A program ellenőrzi a DCL-fájlokat, a jellemzők sorrendjét, a tűréseket és a mértékegységeket. Ha eltérést talál, az 5. fejezet szerint dönts. Sikeres mentés után a példában ez a fájl készül:
+Válaszd például a 3. sablont, a termék megnevezéséhez add meg a `DEMO_LED`, a mérőeszközhöz az `ICT-01` értéket. Az esetleges DCL-eltéréseket az 5. fejezet szerint kezeld. Az elkészült riport várható neve és helye:
 
 ```text
 C:\Measurements\CPK\DEMO_LED\Cpk_DEMO_LED.xlsx
 ```
 
-A mappában ellenőrző CSV-k és köztes szövegfájlok is készülhetnek. A `cpk_dcl_filter_audit.csv` mutatja a fájlok befogadását vagy elutasítását, a `cpk_mismatch_audit.csv` az eltéréseket és a döntéseket, a `cpk_limit_audit.csv` a tűrésértelmezést, a `cpk_characteristic_audit.csv` pedig a jellemzők értékelhetőségét.
+A riport mellett található ellenőrző fájlok a 8. fejezetben szerepelnek. A sikeres mentés nem jelenti automatikusan a termék vagy a folyamat elfogadását.
 
-### 3.4. Eredmény ellenőrzése Excelben
+### 3.4. Excel-ellenőrzés
 
-Nyisd meg az elkészült riportot, és számoltasd újra a képleteket. A `Characteristic chart` lapon a `B3` cellában válassz jellemzőt, a konfigurálható sablonban a `B8` cellában állítsd be a jóváhagyott Cpk-célértéket (például 1,67). Ellenőrizd a nyers adatokat, az LSL/USL értékeket, az eredményeket és a grafikont.
+Nyisd meg a riportot asztali Excelben, számoltasd újra, majd ellenőrizd a nyers adatokat és az értelmezett LSL/USL határokat. A `Characteristic chart!B3` jellemzőválasztó; a konfigurálható sablonban a `B8` a jóváhagyott cél-Cpk értéke (alapértelmezésben 1,67). A fix 6σ sablon elfogadási küszöbe 1,67. A cél módosítása nem változtatja meg a tényleges mérési adatokból számolt képességi mutatót.
 
-Egy rövid számpélda a mutató megértéséhez: egy jellemző tényleges alsó határa 9,2, felső határa 10,8, öt különálló darab mért értéke pedig 9,8; 9,9; 10,0; 10,1; 10,2. Ezek szemléltető, már értelmezett határok, nem a DCL nyers százalékos mezői.
+Példa: LSL = 9,2, USL = 10,8, öt mérés: 9,8; 9,9; 10,0; 10,1; 10,2. A mintaátlag 10,0, a mintaszórás körülbelül 0,158114. Így:
 
-Az átlag 10,0, a mintaszórás közel 0,1581. Ekkor
+$$C_{pk}=\min\left(\frac{10-9{,}2}{3\cdot0{,}158114},\frac{10{,}8-10}{3\cdot0{,}158114}\right)\approx1{,}69.$$
 
-$$C_{pk}=\min\left(\frac{10-9{,}2}{3\cdot0{,}1581},\frac{10{,}8-10}{3\cdot0{,}1581}\right)\approx1{,}69.$$
-
-Az eredmény meghaladja az 1,67-es példacélt. Öt mérésből azonban nem szabad megalapozott gyártási képességre következtetni. A riport a teljes minta szórásával számol, ezért a mutató Ppk jellegű; a negatív értékeket is megtartja. A részleteket a [Cpk útmutató](README_CPK.md) tartalmazza.
+A példa nem megfelelő mintaszámú képességvizsgálat, csak számítási illusztráció. A riport teljes mintaszórást alkalmaz, ezért a számított Cpk Ppk jellegű; a negatív eredmény nem cserélendő nullára. Lásd a [Cpk útmutatót](README_CPK.md).
 
 ## 4. Gage R&R-riport készítése – példa
 
-### 4.1. Mérési terv és fájlok rendezése
+### 4.1. A darabok és mérési körök hozzárendelése
 
-Jelölj ki tíz különböző fizikai darabot (`P01`–`P10`). Az A, B és C operátor mindegyik darabot háromszor méri meg. Ez 90 alapmérés. A sablon további tíz helyet biztosít a kiegészítő méréseknek. A tizedik kör nem negyedik operátor.
+Az alapvizsgálat 10 darab × 3 operátor × 3 ismétlés, összesen 90 mérés. A további 10 hely kiegészítő mérési kör; nem egy negyedik operátor és nem része a 90 méréses alap R&R számításnak.
 
-| Mappa | Mérési kör | Darabhelyek |
-| --- | --- | --- |
-| `1` | A1 | `01.dcl`–`10.dcl` |
-| `2` | A2 | `01.dcl`–`10.dcl` |
-| `3` | A3 | `01.dcl`–`10.dcl` |
-| `4` | B1 | `01.dcl`–`10.dcl` |
-| `5` | B2 | `01.dcl`–`10.dcl` |
-| `6` | B3 | `01.dcl`–`10.dcl` |
-| `7` | C1 | `01.dcl`–`10.dcl` |
-| `8` | C2 | `01.dcl`–`10.dcl` |
-| `9` | C3 | `01.dcl`–`10.dcl` |
-| `10` | Kiegészítő kör | `01.dcl`–`10.dcl` |
+| Könyvtár | Kör | Fájlok |
+| ---: | --- | --- |
+| 1 | A1 | `01.dcl`–`10.dcl` |
+| 2 | A2 | `01.dcl`–`10.dcl` |
+| 3 | A3 | `01.dcl`–`10.dcl` |
+| 4 | B1 | `01.dcl`–`10.dcl` |
+| 5 | B2 | `01.dcl`–`10.dcl` |
+| 6 | B3 | `01.dcl`–`10.dcl` |
+| 7 | C1 | `01.dcl`–`10.dcl` |
+| 8 | C2 | `01.dcl`–`10.dcl` |
+| 9 | C3 | `01.dcl`–`10.dcl` |
+| 10 | Kiegészítő | `01.dcl`–`10.dcl` |
 
-A `01.dcl` minden mappában ugyanahhoz a P01 fizikai darabhoz tartozzon, a `02.dcl` mindig P02-höz, és így tovább. A fájlnév a darab helyét jelöli, nem a fájlok érkezési sorrendjét.
-
-Ha az eredeti fájlok még nincsenek körök szerint rendezve, használd a [rendezőprogramot](dcl_groupper_for_randr.py) a [Gage R&R útmutató](README_RANDR.md) szerint. Az automatikus rendezést csak akkor fogadd el, ha a darabazonosítók, időpontok és operátori körök alapján ellenőrizted a párosítást. A puszta fájlsorrend nem bizonyítja, hogy az ismétlések megfelelő helyre kerültek.
+A fájl sorszáma azonos fizikai darabot jelentsen minden körben. A [dcl_groupper_for_randr.py](dcl_groupper_for_randr.py) segíthet a rendezésben; a darabazonosítókat és operátori köröket a mérési napló alapján ellenőrizni kell. Az időrend önmagában nem elég.
 
 ```text
 C:\Measurements\RR\DEMO_LED\rr_rounds\
@@ -182,180 +178,140 @@ C:\Measurements\RR\DEMO_LED\rr_rounds\
         10.dcl
 ```
 
-### 4.2. Előzetes ellenőrzés
-
-A projekt mappájában futtasd:
+### 4.2. Import előtti vizsgálat
 
 ```powershell
 python .\rrmain.py --root "C:\Measurements\RR\DEMO_LED\rr_rounds" --characteristic-mismatch ask --ignore-gravir-identifier --check --no-pause
 ```
 
-A `--check` nem kér Excel-sablont és nem készít riportot, de az eltéréseknél kérhet döntést, és elkészíti az ellenőrző CSV-ket. Nézd meg a konzolban a fájlszámokat: teljes vizsgálatnál 90/90 alapmérés és 10/10 kiegészítő mérés szerepel.
+A `--check` nem készít XLSX-riportot és nem kér sablonválasztást. A bemeneti auditok elkészülnek, az `ask` kérdései továbbra is megjelenhetnek. Teljes bemenetnél 90 alap- és 10 kiegészítő mérési hely van. Hiányzó fájlnál az adott darabhely maradjon üres, a többi ne tolódjon el.
 
-Ha például `3\04.dcl` hiányzik, az ötödik darab nem kerülhet a negyedik helyére. A `--allow-incomplete` kapcsolóval megtartható az üres hely, de hiányos 90 méréses alapvizsgálat esetén a munkafüzet csak import-előnézet, nem teljes értékű R&R-vizsgálat. Ha csak a kiegészítő kör hiányos, a 100 mérést igénylő eredményeket külön ellenőrizd. Ne készíts kitalált DCL-t egy hiányzó mérés pótlására.
+A `--allow-incomplete` engedi a hiányos importot; hiányzó alapmérés esetén a riport csak előnézet, nem teljes R&R-vizsgálat. Hiányzó kiegészítő érték esetén a teljes 100 értéket igénylő eredményeket külön ellenőrizd. Ne pótolj hiányzó mérést kitalált adattal.
 
-### 4.3. PyCharm-konfiguráció és riportkészítés
+### 4.3. Futtatás PyCharmból vagy PowerShellből
 
-| Mező | Példa |
+| Mező | Beállítás |
 | --- | --- |
 | Name | `R&R – DEMO_LED` |
 | Script path | `C:\Ezmiez\rrmain.py` |
 | Python interpreter | A projekt Python-környezete |
 | Working directory | `C:\Ezmiez` |
-| Parameters | Az alábbi sor |
+| Parameters | Az alábbi kapcsolók |
 
 ```text
 --root "C:\Measurements\RR\DEMO_LED\rr_rounds" --characteristic-mismatch ask --ignore-gravir-identifier
 ```
 
-A riportkészítő konfigurációba ne kerüljön a `--check`, különben Excel-fájl nem készül. Érdemes egy második konfigurációt is elmenteni `R&R – ellenőrzés` néven, az előző fejezet kapcsolóival.
-
-PowerShellből ugyanígy indítható:
+A riportgenerálás konfigurációjában ne legyen `--check`. Külön konfiguráció menthető az import előtti ellenőrzéshez.
 
 ```powershell
 python .\rrmain.py --root "C:\Measurements\RR\DEMO_LED\rr_rounds" --characteristic-mismatch ask --ignore-gravir-identifier
 ```
 
-A példában válaszd a negyedik sablont, és add meg a fejlécadatokat:
-
-```text
-Select template number (Q = cancel): 4
-Product name: DEMO_LED
-Product ID: DEMO-001
-Measurement tool name: ICT-01
-```
-
-Sikeres futás után a riport:
+A magyar konfigurálható sablonhoz válaszd a 4. menüpontot. A példában a terméknév `DEMO_LED`, termékazonosító `DEMO-001`, mérőeszköz `ICT-01`. Sikeres generálás esetén:
 
 ```text
 C:\Measurements\RR\DEMO_LED\rr_rounds\RR_DEMO_LED.xlsx
 ```
 
-### 4.4. Mit nézz meg a riportban?
+### 4.4. Az Excel-riport áttekintése
 
-| Munkalap | Ellenőrzés |
+| Lap | Ellenőrzés |
 | --- | --- |
-| `FICHIER DE MESU` | A tényleges mért értékek, darabhelyek és tűrések, valamint MSA4 és EMP eredmények. |
-| `RECAPITULAT` | Jellemzőnkénti összesítés, százalékok és minősítések. |
-| `CAPA VALEO` | Korábbi módszer szerinti eredmények és bemeneti táblák. |
-| `CAPA QS9000` | Korábbi módszer szerinti eredmények. |
-| `GRAPHIQUES MSA` | A kiválasztott jellemző grafikonjai és részletes mutatói. |
-| `RR NONMEASUREMENT` (ha létrejön) | Szöveges vagy nem mérési jellegű, megtartott adatok. |
+| `FICHIER DE MESU` | Mérések, LSL/USL, MSA4 és EMP számítások. |
+| `RECAPITULAT` | Jellemzőnkénti összesítő és minősítés. |
+| `CAPA VALEO` | Legacy eredmények és bemeneti blokkok. |
+| `CAPA QS9000` | Legacy QS9000 mutatók. |
+| `GRAPHIQUES MSA` | Kiválasztott jellemző grafikonjai és részletes eredményei. |
+| `RR NONMEASUREMENT` (ha létrejön) | Elkülönített, nem numerikus mérési adatok. |
 
-A sablon eredeti 50 jellemzője nem felső korlát: a generátor és az `rr_layout.py` együtt bővíti a riportot. Például 1000 jellemzőnél a `RECAPITULAT` összesítése a 8–1007. sorig tart, a mérési mátrix pedig `F5:ALQ104`. A tényleges sebesség és használható méret a géptől és az Excel-környezettől is függ.
+Az eredeti 50 oszlopos BASE elrendezést a generátor és az `rr_layout.py` bővíti. Az 1000. jellemző az ALQ oszlopban, az összesítő 1007. sorában található. A formázás 1000 jellemzőig előre definiált, ez nem az R&R számítási motor általános kapacitáskorlátja.
 
-A minősítésnél mindig nézd meg, melyik százalékot olvasod: a tűréshez viszonyított és a teljes vizsgálati szóráshoz viszonyított GRR nem ugyanaz. Például 8% GRR kedvező lehet a megfelelő mutató szerint, de ettől még nem biztos, hogy elegendő a megkülönböztethető kategóriák száma (`ndc`). A kiválasztott mérési rendszer elfogadásához a vállalati vagy vevői követelményeket használd. A [Gage R&R útmutató](README_RANDR.md) részletesen ismerteti a számításokat.
+Az Xbar/R módszerválasztó a `FICHIER DE MESU!D281` cellában van: `A2/D3/D4` (alapértelmezett) vagy `3 sigma`. A konfigurálható R&R változatokban a `GRAPHIQUES MSA!B2` a cél-Cpk; a `FICHIER DE MESU!D264` veszi át. A cél-Cpk és a GRR elfogadási küszöbe különböző fogalom.
 
-## 5. Mit tegyél, ha eltérnek a DCL-ek?
+Az EV, AV, GRR, NDC, EMP, Xbar/R és QS9000 mutatókat külön értelmezd. A jó tűrésarányos GRR nem feltétlenül jelenti, hogy a vizsgálatban a darabok megfelelően megkülönböztethetők. A számszerű értékelés után használd a 8. fejezet riportauditját. Részletek: [README_RANDR.md](README_RANDR.md).
 
-Példa: azonos jellemző, de az egyik DCL nyers alsó és felső határa eltér a referenciafájltól. A rövidített konzolüzenet:
+## 5. DCL-eltérések és tűrésértelmezés
 
-```text
-[REVIEW] Characteristic #124: R15
-  Inconsistent raw LSL/USL between DCLs
-  Reference (001.dcl): nominal='100', LSL='5', USL='5'
-  Example   (011.dcl): nominal='100', LSL='10', USL='10'
-  Continue? [Y/I] Include raw only / [S] Skip characteristic / [N] Stop run (Enter = Skip):
-```
+Például egy `R15` jellemző referenciafájljában a névleges érték 100 és a két nyers tűrésmező 5, egy másik fájlban pedig mindkettő 10. A nyers számok jelentését a jóváhagyott tűréskonfiguráció dönti el. Relatív tűrés esetén ezek ±5%, illetve ±10%; abszolút módban határértékek. Az eltérést ne szüntesd meg a forrás önkényes átírásával.
 
-A nyers 5 és 10 a fájlban szereplő mezőérték: a tűrésbeállítás dönti el, hogy százalékot vagy abszolút határt jelentenek. Ne változtasd meg ezeket pusztán azért, hogy az eredmények egyezzenek.
+Az `ask` mód interaktív döntési lehetőségei:
 
-| Válasz | Jelentés |
+| Válasz | Hatás |
 | --- | --- |
-| `Y` vagy `I` | Folytatás. A jellemző nyers adatai megmaradnak, de az eltérő tűrésekből nem számít statisztikai eredményt. |
-| `S` vagy Enter | A jellemző kimarad; a helye megmarad, a következő jellemző nem tolódik el. |
-| `N` | Leállítás. Az aktuális vizsgálat nem kap új riportot, a meglévő fájl változatlan. |
+| `Y` / `I` | Megtartás nyers adatként; nincs numerikus minősítés az eltérő jellemzőre. |
+| `S` / Enter | Jellemző kihagyása, eredeti pozíció megőrzésével. |
+| `N` | Az aktuális riportkészítés leállítása. |
 
-A `--ignore-gravir-identifier` a felismert alfanumerikus, 0/0 nyers határú `[GRAVIR]` azonosítók eltéréseit automatikusan megtartja nyers adatként. Más eltérésekre az `ask` mód továbbra is kérdez. A Cpk-ban a nyers értékek a mérési adatok között szövegként, az R&R-ben a nem mérési adatok külön munkalapján maradhatnak meg. A döntéseket a két generátor saját `*_mismatch_audit.csv` fájlja rögzíti.
+A `--ignore-gravir-identifier` csak az azonosítóként felismert alfanumerikus `[GRAVIR]` értékekre vonatkozik a nyers 0/0 határokkal. Nem általános felmentés a jellemzőeltérések alól. A strukturális hibákat (eltérő sorrend, darabhely, jellemzőnév, mértékegység) a forrás és a párosítás ellenőrzésével kell megoldani.
 
-A darabszám, jellemzőnév, sorrend vagy mértékegység szerkezeti hibája nem oldható meg egyszerű Include döntéssel. A Cpk elutasíthatja az érintett DCL-fájlt, az R&R a hibás párosításnál leállhat. Ilyenkor a forrásadatokat kell ellenőrizni.
+### Gyakori generátor-kapcsolók
 
-### Gyakori kapcsolók
-
-| Kapcsoló | Mit csinál? |
+| Kapcsoló | Hatás |
 | --- | --- |
-| `--root "PATH"` | Mérési mappa kiválasztása. |
-| `--template "PATH"` | Közvetlen sablonválasztás, menü nélkül. |
-| `--template-dir "PATH"` | Másik sablonkeresési mappa. |
-| `--tolerance-config "PATH"` | Jóváhagyott tűrésbeállítások megadása. |
-| `--characteristic-mismatch ask` | Kérdés eltérésnél; alapértelmezett mód. |
-| `--characteristic-mismatch include` | Automatikusan csak nyers adatként tartja meg az eltérő jellemzőket. |
-| `--characteristic-mismatch skip` | Automatikusan kihagyja az eltérő jellemzőket. |
-| `--ignore-gravir-identifier` | Felismert GRAVIR-azonosító automatikus nyers megtartása az `ask` módban. |
-| `--accept-inferred` | Felülvizsgálandó, következtetett tűrésértelmezés elfogadása; korábbi futtatásokkal kompatibilis kapcsoló. |
-| `--strict-limits` | Szigorú tűrésellenőrzés, felülvizsgálandó specifikáció esetén leállítás. |
-| `--check` | Csak R&R: ellenőrzés riport nélkül. |
-| `--allow-incomplete` | Csak R&R: hiányzó mérési helyek megtartása. |
+| `--root PATH` | Mérési gyökérkönyvtár. |
+| `--template PATH` | Sablon kiválasztása menü nélkül. |
+| `--template-dir PATH` | Elsődleges sablonkönyvtár. |
+| `--tolerance-config PATH` | Egyedi tűréskonfiguráció. |
+| `--characteristic-mismatch ask` | Interaktív döntés (alapértelmezett). |
+| `--characteristic-mismatch include` | Eltérő jellemző megtartása nyers adatként. |
+| `--characteristic-mismatch skip` | Eltérő jellemző kihagyása. |
+| `--ignore-gravir-identifier` | Felismert GRAVIR-azonosító nyers megtartása. |
+| `--accept-inferred` | Korábbi futtatásokkal kompatibilis kapcsoló. |
+| `--strict-limits` | Leállítás felülvizsgálandó specifikációnál. |
+| `--check` | Csak R&R: bemeneti ellenőrzés riport nélkül. |
+| `--allow-incomplete` | Csak R&R: hiányzó mérési helyek engedése. |
 | `--quiet` | Hibakeresési üzenetek csökkentése. |
-| `--no-pause` | Kilépéskor nem vár Enterre; nem kapcsolja ki a futás közbeni kérdéseket. |
-| `--help` | Az adott verzió által támogatott kapcsolók listája. |
+| `--no-pause` | Nincs külön várakozás kilépéskor; az interaktív kérdések megmaradnak. |
+| `--help` | Az adott verzió tényleges kapcsolói. |
 
-Ha a korábbi PyCharm-konfigurációdban a `--accept-inferred --ignore-gravir-identifier` párost használtad, azt továbbra is megadhatod a megfelelő `--root` mellett. Például a Cpk Parameters mezőben:
+A `--accept-inferred` és `--strict-limits` egymást kizárják. Nulla szélességű specifikációt (LSL = USL) a generátor alapértelmezésben megtart, de az érvénytelen tűrésalapú mutatókat nem szabad értékelni. A `--strict-limits` mód ilyen felülvizsgálandó esetnél megállítja a generálást. A régi konfigurációkban lévő `--accept-inferred --ignore-gravir-identifier` továbbra is használható, de csak ellenőrzött tűrésértelmezéssel.
 
-```text
---root "C:\Measurements\CPK\DEMO_LED" --accept-inferred --ignore-gravir-identifier
-```
+## 6. Windows EXE és indítási lehetőségek
 
-Az `ask` mód ilyenkor is az alapértelmezés. A kapcsolókat csak az ellenőrzött tűrésértelmezés mellett használd.
+### 6.1. Fordítás
 
-A `--accept-inferred` és a `--strict-limits` nem használható együtt. Nulla szélességű tűrés ($USL=LSL$) alapértelmezett megtartásához már nem szükséges a `--accept-inferred`. Ha ilyen kapcsolót használsz, előbb ellenőrizd, hogy a tűrésértelmezés helyes. Az automatikus `include` sem engedélyezi, hogy különböző tűréseket egy számításba keverjen a program.
-
-## 6. EXE készítése és indítási paraméterek
-
-### 6.1. Fordítás PyCharm Terminalból
-
-A projekt Python-környezetében, Windows alatt futtasd a projekt mappájából:
+A projekt Windows Python-környezetében:
 
 ```powershell
 python -m PyInstaller --onefile --console --name cpkmain .\cpkmain.py
 python -m PyInstaller --onefile --console --name rrmain .\rrmain.py
+python -m PyInstaller --onefile --console --name rr_measurement_audit .\rr_measurement_audit.py
 ```
 
-Az elkészült fájlok alapértelmezett helye `dist\cpkmain.exe` és `dist\rrmain.exe`. A konzolos mód szükséges az interaktív sablonválasztáshoz és a kérdésekhez. A Python által importált helyi moduloknak fordításkor rendelkezésre kell állniuk; a külső JSON-t és Excel-sablonokat nem kell az EXE-be beépíteni. A jóváhagyott `tolerance_config.json` fájlt az EXE mellé is helyezd, illetve biztosítsd a sablonok elérését.
+A kimenet a `dist` mappában található. Az importált Python-modulok legyenek elérhetők fordításkor. A külső JSON-konfiguráció és XLSX-sablonok maradhatnak külső fájlokként; ellenőrizd az EXE-ből történő elérhetőségüket. A PyCharm Parameters mezőjének tartalma nem épül be automatikusan a futtatható fájlba.
 
-A PyCharm Run/Debug konfiguráció **Parameters** mezője csak az ott elindított futásra érvényes. A PyInstaller nem építi be ezeket az alkalmazáskapcsolókat az EXE-be. Ne tedd a `--root`, `--accept-inferred` vagy `--ignore-gravir-identifier` kapcsolókat a PyInstaller fordítási parancsába.
-
-### 6.2. EXE indítása PowerShellből
+### 6.2. PowerShell
 
 ```powershell
 .\dist\cpkmain.exe --root "C:\Measurements\CPK\DEMO_LED" --characteristic-mismatch ask --ignore-gravir-identifier
 .\dist\rrmain.exe --root "C:\Measurements\RR\DEMO_LED\rr_rounds" --characteristic-mismatch ask --ignore-gravir-identifier
+.\dist\rr_measurement_audit.exe "C:\Measurements\RR\DEMO_LED\rr_rounds\RR_DEMO_LED.xlsx" --non-interactive
 ```
 
-Az EXE támogatott kapcsolói ellenőrizhetők:
+A riportaudit a fájlt vagy könyvtárat pozicionális argumentumként kapja, nem `--root` kapcsolóval. Ellenőrzés:
 
 ```powershell
 .\dist\cpkmain.exe --help
 .\dist\rrmain.exe --help
+.\dist\rr_measurement_audit.exe --help
 ```
 
-### 6.3. Dupla kattintásra működő Windows-parancsikon
+### 6.3. Windows-parancsikon
 
-Tegyük fel, hogy a kész EXE-ket és a konfigurációs JSON-t a `C:\Ezmiez\dist` mappában tartod. Jobb kattintás az EXE-n → parancsikon létrehozása → a parancsikon Tulajdonságok → Parancsikon → **Cél**. A program elérési útja idézőjelben legyen, a kapcsolók utána, az idézőjelen kívül.
-
-Cpk-parancsikon Cél mezője:
+A parancsikon Tulajdonságok → Cél mezőjében az EXE útvonala legyen idézőjelezve, a kapcsolók az idézőjel után kerüljenek.
 
 ```text
 "C:\Ezmiez\dist\cpkmain.exe" --root "C:\Measurements\CPK\DEMO_LED" --characteristic-mismatch ask --ignore-gravir-identifier
 ```
 
-R&R-parancsikon Cél mezője:
-
 ```text
 "C:\Ezmiez\dist\rrmain.exe" --root "C:\Measurements\RR\DEMO_LED\rr_rounds" --characteristic-mismatch ask --ignore-gravir-identifier
 ```
 
-Ha mindig ugyanazt a sablont szeretnéd használni, például a Cpk parancsikonhoz add hozzá a következőt:
+Opcionálisan add meg a `--template base_Cpk_configurable_target_HU.xlsx` kapcsolót a Cpk parancsikonhoz. Ez a sablonválasztási menüt váltja ki, nem a fejléc- és eltéréskérdéseket.
 
-```text
---template base_Cpk_configurable_target_HU.xlsx
-```
-
-A támogatott fájlnév önmagában is megadható; a program a szokásos keresési sorrendben keresi. Teljes elérési úttal másik sablont is kiválaszthatsz. A fix sablon csak a menüt iktatja ki, a fejlécadatok és az `ask` mód kérdései megmaradnak.
-
-### 6.4. Alternatíva: BAT-indítófájl
-
-Az EXE-k mellé létrehozhatsz két indítófájlt is. A következő példákban a `%~dp0` az indítófájl saját könyvtára. Ezzel nem kell módosítani a Python-kód alapértelmezéseit.
+### 6.4. BAT-indítófájl
 
 `Start_Cpk.bat`:
 
@@ -373,73 +329,184 @@ pause
 pause
 ```
 
-A `--no-pause` miatt a program nem vár külön a kilépéskor; a BAT végén a `pause` gondoskodik arról, hogy az üzenetek olvashatók maradjanak. A példákban a mérések útvonalát szükség szerint át kell írni.
-
-> [!NOTE]
-> A Python-forrás frissítése után a korábban elkészült EXE nem frissül automatikusan. Fordítsd újra, és ellenőrizd a `--help` kimenetét. A parancsikon vagy BAT megváltoztatása önmagában nem ad új funkciót egy régi EXE-hez.
+A `%~dp0` a BAT-fájl könyvtárát jelenti; a példában az EXE mellette van. A BAT saját `pause` utasítása miatt a generátor `--no-pause` kapcsolóval fut. Forráskód-frissítés után az EXE-t újra kell fordítani, majd a tényleges `--help` kimenetet ellenőrizni. A BAT vagy parancsikon átírása önmagában nem frissíti a régi programot.
 
 ## 7. A riport színei és az értékelés
 
-A legutóbb egységesített sablonokban a színek jelentése:
+### 7.1. A feltételes formázás felelőse az Excel
 
-| Szín | Egyedi mérés | Statisztikai eredmény |
-| --- | --- | --- |
-| Zöld (`#E2F0D9`) | A megadott határokon belül. | Az adott mutató elfogadási feltétele teljesül. |
-| Piros (`#FFC7CE`) | Határon kívül. | Nem teljesül az elfogadási feltétel. |
-| Sárga (`#FFF2CC`) | Külön sáv- vagy figyelmeztető jelzés, ahol van ilyen. | Köztes R&R minősítés vagy felülvizsgálat. |
-| Szürke (`#E7E6E6`) | Hiányzó vagy nem számszerű mérés, érvénytelen vagy nulla szélességű tűrés. | Nem értékelhető mutató. |
+| Szín | Általános jelentés |
+| --- | --- |
+| Zöld `#E2F0D9` | Érvényes specifikáción belüli mérés vagy megfelelő mutató. |
+| Piros `#FFC7CE` | Határátlépés vagy nem teljesülő kritérium. |
+| Sárga `#FFF2CC` | Felülvizsgálati tartomány vagy külön diagnosztikai jelzés. |
+| Szürke `#E7E6E6` | Nem értékelhető, hiányos vagy érvénytelen adat/eredmény. |
 
-Például LSL=9,2 és USL=10,8 esetén a 10,1 érték zöld, a 10,9 piros. Ha mindkét határ 10,0, a 10,0 mérés is szürke. Ha csak az egyik határ hiányzik, a másik érvényes határ alapján az egyedi mérés továbbra is értékelhető. A kihagyott vagy használaton kívüli helyek üresen maradhatnak.
+A pontos jelentés az adott Excel-szabálytól függ. Egyoldali specifikáció a létező határ szerint ellenőrizhető; a nulla szélességű specifikáció nem érvényes tűréstartomány. A tűréstől független R&R mutatók ilyen esetben is számíthatók, ha az alapadatok megfelelnek.
 
-R&R-ben a tűréstől független mutatók a megfelelő mérési adatokból továbbra is kiszámíthatók. A színezés nem helyettesíti a mérési terv, a tűrések és a számítási feltételek ellenőrzését. Az alkalmazott színezés a ténylegesen kiválasztott sablonverziótól is függ.
+Az Excel Kezdőlap → Feltételes formázás → Szabályok kezelése menüpontban válaszd a teljes munkalap szabályait. A BASE munkafüzetben ellenőrizd a képleteket, a színeket, a szabályok sorrendjét és az Alkalmazási terület mezőt. Ne írj Python-kódot e tartományok dinamikus módosítására.
 
-## 8. Ellenőrző fájlok és elkülönített szoftverteszt
+### 7.2. Előre definiált lefedettség
 
-A generátorok CSV-ellenőrző fájljai az eredeti mérések feldolgozását dokumentálják. Ezeket mindig nézd meg, különösen ha jellemzőt vagy teljes fájlt kellett kihagyni. Az R&R esetén az `rr_limit_audit.csv`, `rr_mismatch_audit.csv` és `rr_characteristic_audit.csv` segít az eltérések és a számítási feltételek ellenőrzésében.
+A három Cpk sablonban az adatok az 5. sorban indulnak, ezért 1000 jellemző az 1004. sorig tart. A 200 minta Q–HH oszlopba kerül.
 
-A külön `cpk_measurement_audit.py` és `rr_measurement_audit.py` programok ezzel szemben elkülönített tesztmásolatot tudnak készíteni. A forrásriport megkereséséhez előbb használhatod a `--list-only` kapcsolót:
+| Cpk célterület | Excel-tartomány |
+| --- | --- |
+| Cpk | `B5:B1004` |
+| Cp/Cpl/Cpu | `C5:E1004` |
+| Nyers mérések | `Q5:HH1004` |
+
+A négy R&R sablonban az alábbi hat, korábban rövidebb tartomány bővült:
+
+| Munkalap | Excel-tartomány |
+| --- | --- |
+| `FICHIER DE MESU` | `F5:ALQ104` |
+| `RECAPITULAT` | `K8:K1007` |
+| `RECAPITULAT` | `L8:L1007` |
+| `CAPA VALEO` | `D30:D39990` |
+| `CAPA VALEO` | `F30:F39990` |
+| `CAPA QS9000` | `I7:I19987` |
+
+A többi, már megfelelő szélességű szabály megmarad, például a VALEO `D13:M39985` és a teljes szélességű MSA4/EMP eredménytartományok. Az 1000 feletti R&R vizsgálat esetén a BASE formázási területét külön ellenőrizni és szükség szerint Excelben bővíteni kell.
+
+### 7.3. Küszöbértékek és auditjelzések
+
+A fix Cpk sablonban 1,67 a küszöb. A két konfigurálható Cpk sablonban a `Characteristic chart!B8` cellát használják a célfüggő szabályok, például `INDIRECT("'Characteristic chart'!$B$8")`. Az angol konfigurálható sablon két korábbi, ezzel ütköző fix 1,67-es szabálya el lett távolítva.
+
+A szokásos sablonbeli GRR-minősítés: <10% alkalmas, 10% és 30% között (30% nélkül) felülvizsgálandó, ≥30% nem alkalmas. A numerikus R&R audit ettől független, alapból már a ≥10%-os mutatót is jelzi. Az audit nem olvassa ki a minősítést a cella háttérszínéből, és nem színezi át a riportot. A zöld GRR-cella mellett is lehet NDC-, EMP-, szabályozókártya- vagy termékspecifikációs probléma.
+
+## 8. Ellenőrző fájlok és riportaudit
+
+### 8.1. Generátorok bemeneti auditjai
+
+| Fájl | Tartalom |
+| --- | --- |
+| `cpk_dcl_filter_audit.csv` | DCL-befogadás és elutasítás. |
+| `cpk_mismatch_audit.csv`, `rr_mismatch_audit.csv` | Eltérések és interaktív döntések. |
+| `cpk_limit_audit.csv`, `rr_limit_audit.csv` | Nyers tűrések, értelmezési mód, számított határok és felülvizsgálati ok. |
+| `cpk_characteristic_audit.csv`, `rr_characteristic_audit.csv` | Jellemzők értékelhetősége. |
+| `rr_gravir_audit.csv` (ha létrejön) | Felismert GRAVIR-azonosítók. |
+
+Ezek az import ellenőrzését dokumentálják. A kész Excel-riport statisztikai auditja külön művelet.
+
+### 8.2. R&R – valós mérések mutatónkénti auditja
+
+A frissített `rr_measurement_audit.py` az EN/HU, fix/konfigurálható MSA4/EMP riportokat olvassa. Újraszámítja a mutatókat a tárolt mérésekből; ahol van mentett numerikus képleteredmény, összehasonlítja vele. Nem módosítja az XLSX-et, nem javít át mért értékeket, nem cserél tűrést, és nem hoz létre szintetikus R&R munkafüzetet.
+
+Egyetlen riport interaktív auditja:
+
+```powershell
+python .\rr_measurement_audit.py "C:\Measurements\RR\DEMO_LED\rr_rounds\RR_DEMO_LED.xlsx"
+```
+
+Riportok listázása fájlírás nélkül:
+
+```powershell
+python .\rr_measurement_audit.py "C:\Measurements\RR" --list-only
+```
+
+Könyvtár rekurzív auditja kérdések nélkül, kijelölt kimeneti helyre:
+
+```powershell
+python .\rr_measurement_audit.py "C:\Measurements\RR" --non-interactive --output-dir "C:\Measurements\Audit"
+```
+
+A könyvtári keresés R&R jellegű fájlneveket vár (`rr`, `randr`, `r&r`), kizárja a BASE, ideiglenes és felismert szintetikus tesztfájlokat. Más nevű eredeti riportnál adj meg közvetlen fájlútvonalat. Bemenet nélkül az aktuális munkakönyvtárban keres.
+
+| Auditkapcsoló | Jelentés |
+| --- | --- |
+| `--list-only` | Lista, nincs CSV-írás. |
+| `--output-dir PATH` | CSV-k célkönyvtára; alapból a riport mappája. |
+| `--max-rr 10` | Szigorú felső R&R százalékos küszöb, alapból 10. |
+| `--min-ndc 5` | Minimális NDC, alapból 5. |
+| `--min-dr NUMBER` | Opcionális jóváhagyott DR alsó küszöb. |
+| `--min-sicc NUMBER` | Opcionális jóváhagyott SICC alsó küszöb. |
+| `--non-interactive` | Nincs intézkedési kérdés és ACTION_PLAN fájl. |
+| `--help` | Az audit verziójának kapcsolói. |
+
+Az audit százalékos bemeneteinél a 10% érték `10`, nem `0.1`. A DR/SICC opcionális küszöböket csak jóváhagyott követelmény esetén állítsd be. A hozzájárulási százalék küszöbe a szórásarányos küszöb négyzetéből következik (alapértéknél 1%). Az alkalmazott feltételeket mutatónként a CSV `criterion` mezője rögzíti.
+
+### 8.3. Auditjelzések értelmezése és intézkedések
+
+| Jelzés | Értelmezés / ellenőrzés |
+| --- | --- |
+| EV, ismételhetőségi jelzés | Mérőeszköz, befogás, felbontás, környezeti stabilitás. |
+| AV, operátori eltérés | Mérési eljárás egységessége, operátori módszer és képzés. |
+| GRR, legacy R&R | A részmutatók és a tűrésértelmezés vizsgálata. |
+| NDC, Xbar megkülönböztetés | Reprezentatív darabválasztás és mérőrendszer felbontása. |
+| R határátlépés, EMP jelzés | Az érintett alcsoport, körülmények és operátori hatások kivizsgálása. |
+| Specifikáción kívüli mérés | Forrásadat, jóváhagyott határ, termékmegfelelőség; nem automatikusan mérési hiba. |
+| Hiányos vagy érvénytelen adat, `_NA` | Alkalmazhatóság, darabhely, műszerjelzés és adatforrás ellenőrzése. |
+| Mentett képleteredmény eltérése | Excel újraszámítás, képletek és bemeneti hivatkozások ellenőrzése. |
+
+A teljes kritériumlista a [Gage R&R útmutatóban](README_RANDR.md) szerepel. A különböző jelzések ugyanahhoz a jellemzőhöz tartozhatnak. Az `INFO` nem önálló elfogadási eredmény; a `PASS` adott kritérium teljesülését jelzi; a `FLAG`, `REVIEW` és `UNDEFINED` kivizsgálásra kerülnek. Az `N/A` nem alkalmazható mutatót jelöl.
+
+Interaktív módban a konzol jellemzőnként kiírja a cellahivatkozást, a tényleges értéket, a kritériumot és az ajánlott intézkedést.
+
+| Jellemzőszintű válasz | Hatás |
+| --- | --- |
+| `a` | Összes felkínált intézkedés tervezettként rögzítése. |
+| `s` | Összes jelzés halasztása. |
+| Enter | Egyedi jelzésenkénti döntés. |
+| `q` | Az adott riport kérdéseinek befejezése. |
+
+Egyedi döntéskor Enter a javasolt intézkedés rögzítése, `s` a halasztás, `c` saját intézkedés bevitele, `q` az adott riport további kérdéseinek leállítása. Az elfogadás csak intézkedési tervet jelent: nem változtatja meg a méréseket és nem igazolja az eltérés megszüntetését.
+
+| Kimenet | Tartalom |
+| --- | --- |
+| `<riport>_FULL_AUDIT.csv` | Összes számított/diagnosztikai mutató, állapot, feltétel, cella, mentett érték és összehasonlítás. |
+| `<riport>_FLAGS.csv` | A FLAG, REVIEW és UNDEFINED jelzések szűrt listája. |
+| `<riport>_ACTION_PLAN.csv` | Interaktív döntések és dokumentált intézkedések. |
+
+A teljes és szűrt CSV a kérdések előtt elkészül. Ismételt futásnál a program ütközés esetén időalapú utótagot illeszt a kimenet nevébe. A nem interaktív mód a két audit CSV-t készíti. Korai kilépéskor az intézkedési terv részleges lehet; a fel nem dolgozott jelzéseket a FLAGS fájlban keresd. Könyvtári auditnál a `q` az aktuális riport kérdéseit zárja le, a program továbbléphet a következőre.
+
+Hiányzó Excel-cache esetén a rendelkezésre álló mérésekből továbbra is számíthatók a mutatók, ha a szükséges sablonkonstansok elérhetők. A mentett eredmények egyezése csak tényleges, numerikus cache esetén ellenőrizhető. Nyisd meg az eredeti riportot Excelben, számoltasd újra és mentsd, majd ismételd meg az auditot. A hiányzó cache nem bizonyított számítási eltérés.
+
+### 8.4. Cpk – elkülönített szintetikus szoftverteszt
+
+A meglévő `cpk_measurement_audit.py` eltérő feladatot lát el. A tesztmásolatban külön `SYNTHETIC TEST AUDIT` munkalapon tárolja az auditot és a szimulált adatokat, az eredeti mérési lapokat nem írja át. A kimenet `_SYNTHETIC_TEST_ONLY` jelölésű.
 
 ```powershell
 python .\cpk_measurement_audit.py "C:\Measurements\CPK\DEMO_LED" --list-only
-python .\rr_measurement_audit.py "C:\Measurements\RR\DEMO_LED\rr_rounds" --list-only
-```
-
-Csak szoftverteszt céljára, külön tesztmappában például így indíthatók:
-
-```powershell
 python .\cpk_measurement_audit.py "C:\Measurements\CPK\DEMO_LED\Cpk_DEMO_LED.xlsx" --output-dir "C:\Tests\Synthetic"
-python .\rr_measurement_audit.py "C:\Measurements\RR\DEMO_LED\rr_rounds\RR_DEMO_LED.xlsx" --output-dir "C:\Tests\Synthetic"
 ```
 
-A tesztmásolat neve `_SYNTHETIC_TEST_ONLY` jelölést kap. A teszt eredményei, megjegyzései és szimulált adatai kizárólag a `SYNTHETIC TEST AUDIT` munkalapra kerülnek. Az eredeti munkalapokon a mérések, képletek, megjegyzések és grafikonok változatlanok maradnak.
-
-> [!WARNING]
-> A szimulált adatok nem tényleges mérések. A tesztmásolat nem használható mérési bizonyítékként, vevői jóváhagyáshoz, termékfelszabadításhoz vagy éles importforrásként.
+A Cpk teszt programját csak elkülönített szoftverellenőrzéshez használd. Szintetikus érték nem tekinthető tényleges mérésnek, nem használható termékfelszabadításhoz, vevői jóváhagyáshoz vagy éles importforrásként. Az R&R intézkedési CSV audit nem állít elő ilyen tesztmásolatot.
 
 ## 9. Gyakori problémák
 
-| Hiba vagy tünet | Teendő |
+| Tünet | Ellenőrzés / teendő |
 | --- | --- |
-| `unrecognized arguments` | Ellenőrizd a `--help` kimenetét; lehet, hogy régi EXE-t használsz, vagy a kapcsolót rossz programnak adtad meg. |
-| `NOT FOUND` / `Excel template not found` | Ellenőrizd a NAS elérését, a pontos fájlnevet, a helyi `templates` mappát vagy a `--template` útvonalat. |
-| Nem talál DCL-fájlt | Ellenőrizd a `--root` útvonalat és a fájlkiterjesztést; az R&R a gyökérmappában a számozott körmappákat keresi. |
-| `WinError 5` / `Cannot replace` | Zárd be a célriportot Excelben, ellenőrizd az írási jogosultságokat, majd indítsd újra. |
-| Eltérő LSL/USL vagy névleges érték | Az interaktív döntés előtt vizsgáld meg a forrásfájlokat; ne vonj össze eltérő tűréseket. |
-| Hibás jellemzősorrend vagy mértékegység | Ellenőrizd az exportot és a forrásadatokat. Ne próbáld automatikusan átrendezni vagy átváltani őket ellenőrzés nélkül. |
-| Hiányos R&R kör | Ellenőrizd a darabhelyeket. Szükség esetén `--allow-incomplete`; hiányos alapvizsgálatból ne készíts elfogadási döntést. |
-| Nem jelenik meg a riport | Ellenőrizd, nincs-e `--check` vagy megszakított futás, illetve valóban sikeres volt-e a mentés. |
-| Üres vagy nem frissülő Excel-eredmények | Nyisd meg asztali Excelben, ellenőrizd az automatikus számítást és számoltasd újra; ellenőrizd a mérési és tűrésadatokat is. |
-| 50 után nincs R&R-összesítés vagy színezés | Ellenőrizd a friss `rrmain.py` és `rr_layout.py` együtt használatát, a sablonverziót és az EXE újrafordítását. |
+| `unrecognized arguments` | A megfelelő script/EXE `--help` kimenete; régi EXE újrafordítása. Az R&R riportaudit nem a generátor kapcsolóit használja. |
+| `NOT FOUND` / hiányzó BASE | NAS elérhetőség, pontos fájlnév, `--template-dir`, helyi tartalék vagy `--template`. |
+| Régi sablon jelenik meg | Ellenőrizd a konzolban a kiválasztott fájl teljes útvonalát. A hálózati példány elsőbbséget élvez. |
+| Nincs DCL vagy hibás darabhely | A `--root` és az R&R 1–10 körkönyvtárainak ellenőrzése. |
+| `WinError 5` / mentési hiba | Zárd be a célfájlt Excelben, ellenőrizd a jogosultságokat. |
+| Eltérő határ vagy mértékegység | Forrás és `tolerance_config.json` ellenőrzése, ne egyesíts eltérő specifikációt. |
+| Hiányos R&R alapmérés | Bemeneti audit, darabhely és ismétlés ellenőrzése. Az előnézet nem teljes vizsgálat. |
+| Nincs XLSX-riport | `--check` használata, megszakítás vagy mentési hiba ellenőrzése. |
+| Üres vagy régi képleteredmények | Excel automatikus számítás, teljes újraszámítás (Ctrl+Alt+F9), mentés, ismételt audit. |
+| Az 50. R&R jellemző után nincs összesítés | Ellenőrizd a generátor és az elrendezési modul közös verzióját, valamint a képleteket. |
+| Az 50. R&R jellemző után nincs színezés | Ellenőrizd az új BASE sablon Excel feltételes formázási tartományait (7.2.). Ne módosíts Python-szabályokat. |
+| A 997–1000. Cpk jellemző nem színeződik | Ellenőrizd, hogy a BASE tartományok az 1004. sorig érnek-e. |
+| Cpk színe nem követi a konfigurált célt | Ellenőrizd a `Characteristic chart!B8` értéket, a célfüggő feltételes szabályokat és a régi fix szabályok hiányát. |
+| R&R audit sok jelzést ad jó GRR mellett | Nézd meg a FLAGS fájlt mutatónként. Egy jó tűrésarányos GRR nem zárja ki a többi diagnosztikai jelzést. |
+| Nincs ACTION_PLAN | A `--non-interactive` mód nem készít ilyen fájlt. Interaktív korai kilépésnél a terv részleges lehet. |
+| `#REF!` név a Névkezelőben | A régi R&R sablonokban előforduló örökölt definiált neveket csak a függőségek ellenőrzése után módosítsd; a formázási frissítés nem törölte őket. |
 
 ## 10. Ellenőrzőlista a kész riport használata előtt
 
-- [ ] A megfelelő, jóváhagyott mérési adatokból készült a riport.
-- [ ] Az R&R-ben minden darab azonos helyen szerepel az ismételt körökben.
-- [ ] A kiválasztott sablon és tűréskonfiguráció a megfelelő verzió.
-- [ ] Ellenőriztem az elfogadott és kihagyott fájlokat, jellemzőket és tűréseket a CSV-kben.
-- [ ] A konzol sikeres mentést jelzett; a riport módosítási ideje az aktuális futáshoz tartozik.
-- [ ] Excelben újraszámoltam és ellenőriztem a mérési adatokat, mutatókat, színeket, grafikont és nyomtatási képet.
-- [ ] A hiányos, szöveges és nem értékelhető jellemzőket nem tekintettem automatikusan megfelelőnek.
-- [ ] Az éles riport nem `_SYNTHETIC_TEST_ONLY` tesztmásolat.
+- [ ] A mérési terv és a forrásadatok jóváhagyottak; a Cpk és R&R adatforrások elkülönülnek.
+- [ ] Az R&R tíz fizikai darabja minden körben azonos pozícióban szerepel.
+- [ ] A friss generátorok, audit, BASE fájlok és tűréskonfiguráció együtt kerültek telepítésre.
+- [ ] A hálózati és helyi sablonverziók megfelelnek; az EXE-k szükség esetén újrafordítva.
+- [ ] A bemeneti CSV-kben a kihagyott fájlok, jellemzők és tűrések ellenőrzöttek.
+- [ ] A konzol sikeres mentést jelzett; a megfelelő új riportot nyitottam meg.
+- [ ] Excelben újraszámoltam a képleteket, ellenőriztem a határokat, mutatókat, grafikonokat és nyomtatási képet.
+- [ ] A feltételes formázás teljes kívánt tartományban működik; a konfigurálható cél hatása ellenőrzött.
+- [ ] Az R&R FULL_AUDIT és FLAGS eredményeit áttekintettem, az intézkedéseket dokumentáltam.
+- [ ] A hiányzó, nem alkalmazható vagy nem értékelhető mutatót nem minősítettem automatikusan megfelelőnek.
+- [ ] Az intézkedéseket ténylegesen végrehajtottuk és szükség esetén új, valódi méréssel ellenőriztük.
+- [ ] A jóváhagyásra szánt riport nem szintetikus tesztmásolat.
 
-A részletes elméleti háttér és az összes munkalap leírása a [Cpk – 101](README_CPK.md), [Gage R&R – 101](README_RANDR.md), [Excel-sablonok](README_TEMPLATES.md) és [Rövidítések](ABBREVIATIONS.md) dokumentumban található.
+További információ: [Cpk – 101](README_CPK.md), [Gage R&R – 101](README_RANDR.md), [Excel-sablonok](README_TEMPLATES.md), [Rövidítések](ABBREVIATIONS.md).

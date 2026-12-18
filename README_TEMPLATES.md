@@ -1,179 +1,153 @@
 # Excel-sablonok – telepítés, kiválasztás és ellenőrzés
 
-[Főoldal](README.md) · [Cpk](README_CPK.md) · [Gage R&R](README_RANDR.md) · [Rövidítések](ABBREVIATIONS.md)
+[Főoldal](README.md) · [Cpk](README_CPK.md) · [Gage R&R](README_RANDR.md) · [Rövidítések](ABBREVIATIONS.md) · [Kézikönyv](MANUAL.md)
 
-## 1. A sablonok előkészítése
+## 1. Sablonok telepítése és felelősségi körök
 
-A Cpk- és a Gage R&R-program a kiválasztott BASE Excel-fájlból készíti el a riportot. A sablon tartalmazza a kiindulási elrendezést, képleteket, grafikonokat és formázást. A program futás közben tölti be a méréseket, igazítja a méretet és elmenti az új riportot. Az eredeti BASE fájlt nem írja felül.
+A BASE munkafüzet a riport kiindulási állománya. Ebben találhatók a számítási képletek, grafikonok, alapstílusok és feltételes formázási szabályok. A Python-generátor a kiválasztott BASE alapján külön riportot készít, beírja a méréseket, a szükséges méretre igazítja az elrendezést és a képlethivatkozásokat. Az eredeti sablon nem kimeneti fájl.
 
-A közös hálózati sablonmappa:
+Alapértelmezett hálózati könyvtár:
 
 ```text
 \\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\current___dynamic
 ```
 
-A hét alább felsorolt XLSX-fájlt közvetlenül ebben a mappában, vagy a program/EXE saját mappájában, illetve annak `templates/` almappájában lehet tárolni. A [templates.zip](templates.zip) csak terjesztési csomag: a programnak kibontott `.xlsx` fájlra van szüksége, nem a ZIP-re. A ZIP tartalma nem része ennek a felülvizsgálatnak.
+A hét XLSX-fájlt az eredeti fájlnevekkel helyezd el a sablonkönyvtárban. A helyi tartalék példányokat is frissítsd. A program kibontott XLSX-fájlokat használ; a korábbi `templates.zip` csomag nem szükséges a futtatáshoz. A meglévő riportot ne használd BASE fájlként. A sablonban lévő mintaértékek és mentett képleteredmények nem igazolják az új vizsgálat eredményét.
 
-A sablonok cseréje előtt készíts biztonsági másolatot. Ne használj egy már elkészült riportot új BASE-ként. Az eredeti sablonokban lehetnek mintamérések és korábban eltárolt képleteredmények; ezek nem az új vizsgálat eredményei.
+### 1.1. Feltételes formázás: kizárólag Excel
 
-## 2. Melyik sablont válaszd?
+| Művelet | Felelős |
+| --- | --- |
+| DCL beolvasása, tűrések és bemenet ellenőrzése | Python |
+| Számítási blokkok, hivatkozások, normál cellastílusok és grafikonválasztó igazítása | Python |
+| Feltételes formázási szabályok és alkalmazási tartományok | Excel BASE |
+| Szabályprioritás, feltételes háttér- és betűszín | Excel BASE |
+| Riportképletek újraszámítása, színek megjelenítése | Excel |
+| Numerikus audit és intézkedési javaslatok | Python |
 
-A menüben a sorszámot kell megadni. A két program külön menüt használ, így a sorszámozás mindkettőnél 1-től indul.
+A módosított `cpkmain.py`, `rrmain.py` és `rr_layout.py` nem hoz létre, nem töröl, nem módosít és nem méretez át feltételes formázási szabályokat. Az Excelben előre megadott alkalmazási tartományok a generált riportban is megmaradnak. A normál cellastílusok másolása és a nyomtatási elrendezés beállítása nem feltételes formázás.
 
-### Cpk-sablonok
+A generátorokat és a hét frissített sablont együtt telepítsd. A régi, rövid tartományú BASE példányok nem biztosítják ugyanazt a lefedettséget az új scriptekkel.
 
-| Menü | Fájlnév | Nyelv | Grafikon és célérték |
+## 2. Sablonválasztás
+
+### Cpk
+
+| Menü | Fájlnév | Nyelv | Típus |
 | ---: | --- | --- | --- |
-| 1 | `base_Cpk_6sigma_EN.xlsx` | Angol | Megfigyelt átlag ± 3s; fix 1,67-es Cpk-küszöb |
-| 2 | `base_Cpk_configurable_target_EN.xlsx` | Angol | Beállítható cél-Cpk és célsáv |
-| 3 | `base_Cpk_configurable_target_HU.xlsx` | Magyar | Beállítható cél-Cpk és célsáv |
+| 1 | `base_Cpk_6sigma_EN.xlsx` | EN | Megfigyelt átlag ± 3s, fix 1,67-es küszöb |
+| 2 | `base_Cpk_configurable_target_EN.xlsx` | EN | Beállítható cél-Cpk |
+| 3 | `base_Cpk_configurable_target_HU.xlsx` | HU | Beállítható cél-Cpk |
 
-A hét jelenlegi fájl között nincs magyar nyelvű, fix 6σ Cpk-sablon.
-
-A 6σ változatban a grafikon sávja a megfigyelt átlag és mintaszórás alapján készül:
+A fix 6σ Cpk változatnak nincs külön magyar BASE fájlja. A megfigyelt sáv határai:
 
 $$LCL=\bar{x}-3s,\qquad UCL=\bar{x}+3s$$
 
-A két beállítható változatban a célérték a `Characteristic chart!B8` cellában van (alapértéke 1,67). Kétoldali tűrés esetén, ha az átlag szigorúan a határok között van, a közelebbi tűréshatár távolsága:
+A két konfigurálható változat célértéke a `Characteristic chart!B8` cellában van (alapból 1,67). Ha a két határ érvényes és az átlag közöttük található, a közelebbi határ távolsága $d=\min(\bar{x}-LSL,USL-\bar{x})$. Pozitív $T$ célértéknél:
 
-$$d=\min(\bar{x}-LSL,USL-\bar{x})$$
+$$s_{\max}=\frac{d}{3T},\qquad LCL_{target}=\bar{x}-3s_{\max},\qquad UCL_{target}=\bar{x}+3s_{\max}$$
 
-A pozitív cél-Cpk ($T$) alapján megengedett legnagyobb szórás és az ebből számított célsáv:
+Egyoldali tűrésnél a rendelkezésre álló határhoz tartozó pozitív távolság számít. Érvénytelen határ, nem pozitív távolság vagy célérték mellett nincs érvényes célsáv. A cél módosítása a minősítést és a célsávot érinti, nem a mért adatokból számolt tényleges Cpk-t. A sáv nem SPC-szabályozási határ. További részletek: [README_CPK.md](README_CPK.md).
 
-$$s_{\max}=\frac{d}{3T}$$
+### Gage R&R
 
-$$LCL_{\mathrm{target}}=\bar{x}-3s_{\max},\qquad UCL_{\mathrm{target}}=\bar{x}+3s_{\max}$$
-
-Egyoldali tűrésnél a meglévő határhoz tartozó pozitív távolságot használja a képlet. Ha nincs használható határ, a távolság nem pozitív, vagy a célérték érvénytelen, a célsáv nem számítható. A cél módosítása nem változtatja meg a tényleges mért adatokból számolt Cpk-t, csak az értékelési küszöböt és a célsávot. Ezek a sávok nem helyettesítik az SPC-szabályozókártyát. A részletes értelmezés a [Cpk útmutatóban](README_CPK.md) található.
-
-### Gage R&R-sablonok
-
-| Menü | Fájlnév | Nyelv | Grafikon és célérték |
+| Menü | Fájlnév | Nyelv | Típus |
 | ---: | --- | --- | --- |
-| 1 | `base_RR_6sigma_MSA4_A4_EMP_EN.xlsx` | Angol | 6σ nyersadat-sáv, MSA4, EMP |
-| 2 | `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` | Magyar | 6σ nyersadat-sáv, MSA4, EMP |
-| 3 | `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | Angol | Beállítható cél-Cpk, MSA4, EMP |
-| 4 | `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | Magyar | Beállítható cél-Cpk, MSA4, EMP |
+| 1 | `base_RR_6sigma_MSA4_A4_EMP_EN.xlsx` | EN | Fix 6σ, MSA4, EMP |
+| 2 | `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` | HU | Fix 6σ, MSA4, EMP |
+| 3 | `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | EN | Beállítható cél-Cpk, MSA4, EMP |
+| 4 | `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | HU | Beállítható cél-Cpk, MSA4, EMP |
 
-Mind a négy változat ugyanazt a mérési tervet használja: 10 darab, 3 operátor, operátoronként 3 ismétlés (90 alapmérés), valamint 10 kiegészítő mérési hely. A kiegészítő mérések nem részei a 90 értékből számított alap R&R-vizsgálatnak.
+A mérési terv mindegyikben 10 darab × 3 kezelő × 3 ismétlés (90 alapmérés), plusz 10 kiegészítő mérési hely. A kiegészítő értékeket az alap R&R számítás nem használja. A konfigurálható változatokban a `GRAPHIQUES MSA!B2` (alapból 1,67) értékét a `FICHIER DE MESU!D264` veszi át. A cél-Cpk nem a GRR elfogadási határa, és nem módosítja az MSA4 vagy EMP alapmutatóit. A nyersadat-, átlag- és szabályozási sávok értelmezését a [README_RANDR.md](README_RANDR.md) ismerteti.
 
-A két beállítható R&R-sablonban a cél-Cpk a `GRAPHIQUES MSA!B2` cellában adható meg (alapértéke 1,67). A `FICHIER DE MESU!D264` cella veszi át a célt. A cél-Cpk nem azonos a GRR elfogadási határával, és nem írja át az MSA4 vagy EMP eredményeit. A nyers adatok, alcsoportátlagok és operátorátlagok sávjait, valamint a statisztikai szabályozási határokat külön kell értelmezni. A részleteket a [Gage R&R útmutató](README_RANDR.md) ismerteti.
+### 2.1. Keresési sorrend
 
-### 2.1. Hol keresi a program a sablont?
+1. Közös hálózati könyvtár vagy a `--template-dir` paraméterben megadott hely.
+2. A script vagy EXE saját mappája.
+3. Az előző mappa `templates/` alkönyvtára.
 
-A kiválasztott fájlnévhez mindkét generátor ugyanebben a sorrendben keres:
+A menü a megtalált elérési utat mutatja; a hiányzó sablon `NOT FOUND` jelzésű. A `Q` megszakítja a választást. A Cpk választása az adott futás összes feldolgozott mérési mappájára érvényes.
 
-1. A közös hálózati `current___dynamic` mappában (vagy a `--template-dir` kapcsolóval megadott mappában).
-2. A Python-program vagy az EXE saját mappájában.
-3. A program saját `templates/` almappájában.
-
-A menüben látszik a megtalált fájl teljes elérési útja, hiányzó fájlnál a `NOT FOUND` felirat. Csak megtalált sablont lehet választani. A `Q` megszakítja a választást; ha nincs egyetlen használható fájl sem, a program hibát jelez. A választás egy futásra szól, a Cpk esetén a futásban feldolgozott összes almappára is.
-
-### 2.2. Indítás és kapcsolók
+### 2.2. Indítás
 
 ```powershell
 python .\cpkmain.py --root "C:\Measurements\CPK"
 python .\rrmain.py --root "C:\Measurements\RR\rr_rounds"
-```
-
-Ha nem szeretnél menüből választani, add meg közvetlenül a sablont:
-
-```powershell
 python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_6sigma_EN.xlsx
-python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --template .\templates\base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx
-```
-
-Másik sablonmappából is választhatsz:
-
-```powershell
-python .\cpkmain.py --root "C:\Measurements\CPK" --template-dir "D:\Approved templates"
 python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --template-dir "D:\Approved templates" --template base_RR_6sigma_MSA4_A4_EMP_EN.xlsx
 ```
 
-| Kapcsoló | Mit jelent? |
+| Kapcsoló | Feladat |
 | --- | --- |
-| `--root PATH` | A mérési adatok gyökérmappája, nem a sablonmappa. |
-| `--template PATH` | Meglévő XLSX elérési útja; felülírja a menüt. Egy támogatott puszta fájlnév a keresési sorrend alapján is feloldható. |
-| `--template-dir PATH` | Másik elsődleges sablonmappa; a helyi tartalék keresés megmarad. |
-| `--check` | Csak R&R: bemeneti ellenőrzés, CSV-k készítése, Excel-riport és sablonválasztás nélkül. |
-| `--no-pause` | A program végén nem vár billentyűleütésre; a többi interaktív kérdést nem kapcsolja ki. |
+| `--root PATH` | Mérési gyökérmappa. |
+| `--template PATH` | Közvetlen XLSX útvonal vagy feloldható támogatott fájlnév. |
+| `--template-dir PATH` | Elsődleges sablonkeresési mappa. |
+| `--check` | R&R: ellenőrzés riportgenerálás nélkül. |
+| `--no-pause` | A futás végén nincs billentyűre várás; nem szünteti meg az egyéb kérdéseket. |
 
-A relatív elérési út a parancs futtatásának helyéhez tartozik, nem a `--root` mappához. Automatizált futtatásnál célszerű teljes sablonútvonalat megadni. Az eltérő jellemzőkre vonatkozó kérdések külön szabályozhatók a `--characteristic-mismatch` kapcsolóval.
+A relatív elérési utak az aktuális munkamappához képest értendők. Automatizáláshoz egyértelmű teljes útvonal és az adott bemeneti döntéseket kezelő kapcsolók használata javasolt.
 
-## 3. A Cpk-sablonok felépítése
+## 3. Cpk BASE felépítése
 
-Érintett fájlok: `base_Cpk_6sigma_EN.xlsx`, `base_Cpk_configurable_target_EN.xlsx`, `base_Cpk_configurable_target_HU.xlsx`.
+Mindhárom Cpk sablon két lapja a `trial5` és a `Characteristic chart`. A generált riport adatlapja átnevezhető a program által; az ehhez tartozó belső hivatkozásokat a generátor frissíti.
 
-Mindhárom feltöltött BASE két munkalapot tartalmaz: `trial5` és `Characteristic chart`.
-
-| Elem | Hely az eredeti BASE-ban |
+| Elem | Hely |
 | --- | --- |
-| A forráslap azonosítására szolgáló Excel-tábla | `trial5!M1:N2`, `CpkSource`; oszlopnevek: `Product ID`, `Worksheet name` |
-| Termék, mérőeszköz, dátum | `trial5!C2`, `C3`, `I3` |
-| Eredmények | `trial5!A5:L1000` |
-| Jellemző neve, LSL, USL | `trial5!M`, `N`, `O` oszlop |
-| Nyers mérések | `trial5!Q5:HH1000` |
-| Jellemzőválasztó | `Characteristic chart!B3` |
-| A kiválasztott Cpk | `Characteristic chart!B5` |
-| Alsó és felső sávhatár | `Characteristic chart!F7`, `H7` |
-| Cél-Cpk, megengedett szórás, célértékelés | `Characteristic chart!B8`, `D8`, `F8` (csak a két beállítható változat) |
-| Kiválasztott jellemző nyers adatai | `Characteristic chart!B34:B233` |
+| Forrásazonosító tábla (`CpkSource`, `Product ID`, `Worksheet name`) | `trial5!M1:N2` |
+| Termék, eszköz, dátum | `trial5!C2`, `C3`, `I3` |
+| Eredmények, előkészített sorok | `trial5!A5:L1000` |
+| Jellemzőnév, LSL, USL | `trial5` M, N, O oszlop |
+| Nyers mérési mátrix | `trial5` Q:HH oszlop |
+| Kiválasztott jellemző | `Characteristic chart!B3` |
+| Kiválasztott Cpk | `Characteristic chart!B5` |
+| Sávhatárok | `Characteristic chart!F7`, `H7` |
+| Cél-Cpk, megengedett szórás, célértékelés | `Characteristic chart!B8`, `D8`, `F8` (konfigurálható változat) |
+| Grafikon nyers adatai | `Characteristic chart!B34:B233` |
 
-A `CpkSource` tábla alapján találja meg a program az adatlapot. A kész riportban a lap neve a termék alapján változhat, a program az N2 cellát is frissíti. A táblanevet, helyét, belső angol oszlopneveit, a grafikonlap nevét és a B3 legördülőt ne módosítsd.
+A `CpkSource` táblanevet, oszlopneveket, helyet, a grafikonlap nevét és a B3 választót ne változtasd meg.
 
-### 3.1. 996 jellemző a BASE-ban, 1000 a kész riportban
+### 3.1. Kapacitás és Excel-formázási tartományok
 
-A jelenlegi BASE fájlokban az 5–1000. sorban 996 előkészített jellemzőhely van. Az új `cpkmain.py` legfeljebb **1000 jellemzőt és mappánként 200 mintát** kezel. A hiányzó négy sor formázását futás közben a meglévő sablonból másolja, a képleteket és az értékeket pedig a tényleges bemenet alapján írja be. Ehhez nem kell kézzel bővíteni a sablonfájlokat.
+A BASE 996 előkészített adatsorát (5–1000) szükség esetén a generátor 1000 jellemzőre egészíti ki; mappánként maximum 200 minta olvasható be. A feltételes formázás már a BASE-ban a teljes kapacitásra érvényes, nem a Python állítja át.
 
-| Terület | BASE | Generált riport felső tartománya |
+| Feltételes formázás (`trial5`) | Régi BASE | Új BASE és generált riport |
 | --- | --- | --- |
-| Eredménysorok | A5:L1000 | A5:L1004 |
-| Cpk feltételes formázása | B5:B1000 | B5:B1004 |
-| Képességmutatók szürke jelzése | C5:E1000 | C5:E1004 |
-| Nyers adatok formázása | Q5:HH1000 | Q5:HH1004 |
-| Jellemzőválasztó segédsorai | 996 előkészített hely | 1000 hely, AA5:AA1004 és AB5:AB1004 |
+| Cpk | `B5:B1000` | `B5:B1004` |
+| Cp, Cpl, Cpu érvénytelenségi jelzés | `C5:E1000` | `C5:E1004` |
+| Nyers mérések | `Q5:HH1000` | `Q5:HH1004` |
 
-### 3.2. A képességmutatók és az érvénytelen tűrések
+A 997–1000. jellemző az 1001–1004. sorba kerül. Az `extend_report_capacity()` a normál stílusokat és az elrendezést kezeli, nem a feltételes szabályokat. A grafikonválasztó segédsorainak végpontja a generált riportban az 1004. sor (`AA5:AA1004`, `AB5:AB1004`).
 
-Mindhárom BASE `trial5!B5` cellájában ez a képlet szerepel:
+### 3.2. Képességmutató és tűrés
+
+A Cpk a használható oldali képességmutatók minimuma; negatív eredmény nem változik nullára. A BASE B5 képlete:
 
 ```excel
 =IF(COUNT(D5:E5)=0,"",MIN(D5:E5))
 ```
 
-A kisebbik rendelkezésre álló oldali képességmutató megmarad előjelesen:
+$$C_{pl}=\frac{\bar{x}-LSL}{3s},\quad C_{pu}=\frac{USL-\bar{x}}{3s},\quad C_{pk}=\min(C_{pl},C_{pu})$$
 
-$$C_{pl}=\frac{\bar{x}-LSL}{3s},\qquad C_{pu}=\frac{USL-\bar{x}}{3s}$$
+A riport a teljes minta szórását használja, ezért a Cpk néven jelzett mutató Ppk jellegű. A képességszámításhoz érvényes tűrés, megfelelő numerikus mintasor és pozitív szórás szükséges; nulla tűrésmező nem ad érvényes képességértéket. Egyoldali tűrésnél az adott oldali mutató értelmezhető. Az eredeti méréseket nem kell törölni, ha a mutató nem értékelhető.
 
-$$C_{pk}=\min(C_{pl},C_{pu})$$
+## 4. Gage R&R BASE felépítése
 
-Ha csak az egyik határ ismert, a hozzá tartozó oldali mutató használható. Ha az átlag kívül esik a tűréshatáron, a Cpk negatív is lehet. A számítás a teljes mintaszórásra épül, ezért a Cpk néven megjelenő érték Ppk jellegű. A generált riport képességszámítása teljes numerikus mintasort és pozitív szórást igényel. Ha a két határ azonos, a képességmutatók üresen maradnak; az eredeti mérések és a leíró statisztikák megmaradhatnak.
-
-## 4. A Gage R&R-sablonok felépítése
-
-Érintett fájlok:
-
-- `base_RR_6sigma_MSA4_A4_EMP_EN.xlsx`
-- `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx`
-- `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx`
-- `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx`
-
-Mind a négy jelenlegi BASE 50 jellemzőhöz előkészített elrendezést tartalmaz az F–BC oszlopokban. Ez nem a generátor felső korlátja. Ne törölj oszlopokat vagy számítási blokkokat a BASE-ból.
-
-| Munkalap | Feladat |
+| Munkalap | Szerep |
 | --- | --- |
-| `FICHIER DE MESU` | 100 mérési hely, MSA4 átlag- és terjedelem-módszer (Average & Range), EMP és opcionális célértékek. |
-| `CAPA VALEO` | Korábbi VALEO számítások és nyersadat-táblák, jellemzőnként 40 sor. |
-| `CAPA QS9000` | Korábbi QS9000 számítások, jellemzőnként 20 sor. |
-| `RECAPITULAT` | Összesítő, jellemzőnként egy sor. |
-| `GRAPHIQUES MSA` | Jellemzőválasztó, grafikonok és diagnosztika. |
-| `RR NONMEASUREMENT` | Szükség esetén a generátor hozza létre a számításból kizárt nyers megfigyelésekhez. Nem része az öt eredeti BASE munkalapnak. |
+| `FICHIER DE MESU` | 100 mérési hely, MSA4 Average & Range, EMP, választható célmutatók. |
+| `CAPA VALEO` | Legacy számítás és mérési blokkok (40 sor/jellemző). |
+| `CAPA QS9000` | Legacy számítás (20 sor/jellemző). |
+| `RECAPITULAT` | Összesítő (egy sor/jellemző). |
+| `GRAPHIQUES MSA` | Grafikonok és jellemzőválasztó. |
+| `RR NONMEASUREMENT` | Szükség esetén a generátor által hozzáadott, elkülönített nem mérési adatok. |
 
-### 4.1. Dinamikus méretezés és RECAPITULAT
+Az öt eredeti munkalap nevét és a számítási blokkokat őrizd meg.
 
-A Rev. 4.1 `rrmain.py` a sablon ellenőrzése után meghívja a `rr_layout.resize_workbook()` függvényt. Ez a mérési oszlopokat, a VALEO/QS9000 blokkokat, az összesítőt és a grafikonválasztó segédtábláját a tényleges jellemzőszámhoz igazítja. A `RECAPITULAT` 8. sorától kezdődő összesítés képletei, cellastílusai és ismert feltételes formázási szabályai is követik a méretet; az aláírási blokk az adatsorok utánra kerül. Ha közvetlenül Excelben nyitod meg a BASE-t, ez a bővítés nem történik meg magától.
+### 4.1. Dinamikus méretezés
 
-| Jellemzők száma | Mérési oszlopok | `RECAPITULAT` adatsorai | B3 lista forrása |
+A kiinduló, 50 jellemzőhöz tartozó elrendezés az F:BC oszlopokat használja. A `rr_layout.resize_workbook()` igazítja a mérési, VALEO, QS9000 és összesítő blokkokat, a képleteket, a normál cellastílusokat és a választó segédtábláját a tényleges jellemzőszámhoz. Az aláírási blokk az összesítő adatsorai mögé kerül.
+
+| Jellemzőszám | Mérési oszlopok | Összesítő sorok | Választó segédlistája |
 | ---: | --- | --- | --- |
 | 24 | F:AC | 8–31 | R5:R28 |
 | 50 | F:BC | 8–57 | R5:R54 |
@@ -182,167 +156,201 @@ A Rev. 4.1 `rrmain.py` a sablon ellenőrzése után meghívja a `rr_layout.resiz
 | 860 | F:AGG | 8–867 | R5:R864 |
 | 1000 | F:ALQ | 8–1007 | R5:R1004 |
 
-Az ismert feltételes formázások méretezése 1000 jellemző esetén:
+Az Excel oszlopkorlátja alapján az elméleti felső határ 16 379 jellemző. Ez nem igazolt gyakorlati teljesítményhatár. A memória, fájlméret és az Excel számítási ideje is korlátozhat. Az előre beállított feltételes formázási lefedettség ettől különbözik.
 
-| Munkalap / funkció | BASE tartomány | 1000 jellemző esetén |
+### 4.2. Előre rögzített feltételes formázási tartományok
+
+Mind a négy frissített BASE fájl azonos, 1000 jellemzőre kiterjesztett tartományokat tartalmaz:
+
+| Munkalap | Régi BASE | Új BASE és generált riport |
 | --- | --- | --- |
-| `FICHIER DE MESU`, mérések | F5:BC104 | F5:ALQ104 |
-| `RECAPITULAT`, R&R % | K8:K57 | K8:K1007 |
-| `RECAPITULAT`, minősítés | L8:L57 | L8:L1007 |
-| `CAPA VALEO`, eredmény | D30:D1990 | D30:D39990 |
-| `CAPA VALEO`, minősítés | F30:F1990 | F30:F39990 |
-| `CAPA VALEO`, nyers mérések | D13:M39985 | D13:M39985 |
-| `CAPA QS9000`, eredmény | I7:I987 | I7:I19987 |
+| `FICHIER DE MESU`, mérések | `F5:BC104` | `F5:ALQ104` |
+| `RECAPITULAT`, R&R % | `K8:K57` | `K8:K1007` |
+| `RECAPITULAT`, minősítés | `L8:L57` | `L8:L1007` |
+| `CAPA VALEO`, eredmény | `D30:D1990` | `D30:D39990` |
+| `CAPA VALEO`, minősítés | `F30:F1990` | `F30:F39990` |
+| `CAPA VALEO`, nyers mérések | `D13:M39985` | `D13:M39985` |
+| `CAPA QS9000`, eredmény | `I7:I987` | `I7:I19987` |
 
-A `CAPA VALEO` nyersadat-formázása már a BASE-ban 1000 jellemzőig terjed, de ez nem jelent 1000 előre elkészített számítási blokkot. Az új `rrmain.py` a nyersadat-színezés utolsó sorát is a jellemzőszámhoz igazítja, a többi ismert tartományt az `rr_layout.py` kezeli. Az XFD-ig tartó, teljes szélességű szabályok nem igényelnek újabb oszlopbővítést.
+A már XFD-ig terjedő MSA4/EMP szabályokat és a grafikonlap feltételes szabályait nem kellett bővíteni. A tartomány nem jelent minden cellára érvényes új minősítést: az eredeti szabályképletek feltételei továbbra is meghatározzák, mikor jelenik meg szín. A hosszabb tartomány nem jelent 1000 előre létrehozott számítási blokkot.
 
-A méretezés az Excel oszlopkorlátja alapján elméletileg 16 379 jellemzőig engedélyezett. Ez nem garantált gyakorlati kapacitás; a rendelkezésre álló memória, a fájlméret és az Excel futásideje is korlátozhatja a használatot. A fenti táblázat a kódból és a BASE tartományokból következő méreteket mutatja, nem teljesítményteszt-eredményeket.
+1000 jellemző felett a rövidebb szabályok lefedettségét a BASE munkafüzetben, Excelben kell szükség szerint bővíteni. A `rrmain.py` és a `rr_layout.py` a szabályokat nem igazítja sem lefelé, sem felfelé.
 
-### 4.2. Fontos cellák és mérési helyek
+### 4.3. Bemenetek és beállítások
 
 | Hely | Tartalom |
 | --- | --- |
-| `FICHIER DE MESU`, 1–4. sor | Jellemző neve, LSL, USL, mértékegység. |
-| `FICHIER DE MESU`, 5–94. sor | 90 alapmérés. |
-| `FICHIER DE MESU`, 95–104. sor | 10 kiegészítő mérési hely. |
-| `FICHIER DE MESU`, 288. sor | EMP: külön megadható tűrésmező-szélesség. |
-| `FICHIER DE MESU`, 320. sor | EMP: a mérőeszköz felbontása. |
-| `FICHIER DE MESU`, 324. sor | EMP: független termékminta mintaszórása. |
-| `RECAPITULAT!K1:K4` | Terméknév, termékazonosító, mérőeszköz, dátum. |
-| `RECAPITULAT`, M8-tól | Jellemző sorszáma. |
-| `GRAPHIQUES MSA!B3` | Jellemzőválasztó. |
-| `GRAPHIQUES MSA!B2` | Cél-Cpk, csak a két beállítható változatban. |
-| `GRAPHIQUES MSA!B128:B227` | A kiválasztott jellemző 100 nyers mérési helye. |
+| `FICHIER DE MESU`, 1–4. sor | Név, LSL, USL, egység |
+| 5–94. sor | 90 alapmérés |
+| 95–104. sor | 10 kiegészítő mérési hely |
+| `D264` | Cél-Cpk átvétele, konfigurálható változatok |
+| `D281` | Szabályozási módszer: `A2/D3/D4` vagy `3 sigma` |
+| `D282` | EMP H, 2,38 |
+| `D283` | A2, 1,02 |
+| `D284` | D4, 2,57 |
+| `D285` | Xbar határon kívüli minimális arány, 50% |
+| `D286` | NDC szorzó, 1,41 |
+| 288. sor | EMP külön tűrésmező |
+| 320. sor | Mérőeszköz-felbontás |
+| 324. sor | Független termékminta szórása |
+| `RECAPITULAT!K1:K4` | Termék, azonosító, mérőeszköz, dátum |
+| `RECAPITULAT`, M8-tól | Jellemzősorszám |
+| `GRAPHIQUES MSA!B2`, `B3` | Cél-Cpk (konfigurálható BASE), jellemzőválasztó |
+| `GRAPHIQUES MSA!B128:B227` | Kiválasztott jellemző 100 mérési helye |
 
-A jellemzőnként megadott EMP-bemeneteket (288., 320., 324. sor) új beolvasáskor törli a program. A közös cél-Cpk-beállítást megtartja. Az EMP külön megadott pozitív tűrésmezője nem változtatja meg a termék eredeti LSL/USL határait.
+A D281 alapértéke az új BASE fájlokban `A2/D3/D4`; a három ismétléshez D3 = 0. Az elnevezés cseréje nem változtatja meg a statisztikai módszert és konstansokat. A régi riportokkal való auditkompatibilitás megmarad. A 288., 320. és 324. sor jellemzőspecifikus értékeit a generátor új beolvasáskor törli; a közös célbeállítást megőrzi. Az EMP külön tűrésmezője nem írja felül a termék LSL/USL határait.
 
-Hiányos vizsgálatnál a `--allow-incomplete` kapcsolóval és a `01.dcl`–`10.dcl` fájlnevekkel a program megőrzi a darabok helyét. Például egy hiányzó `04.dcl` után az ötödik darab nem csúszik a negyedik helyére. A régi, nem sorszámozott fájlnevek csak teljes mérési kör esetén használhatók rendezett sorrendben. A 90 alapmérés és a 10 kiegészítő mérés hiánytalanságát külön kell ellenőrizni.
+Hiányos mérési kör esetén a `--allow-incomplete` használatakor a `01.dcl`–`10.dcl` darabazonosító fájlnevek megőrzik a hiányzó darab helyét. A régi, nem sorszámozott állománynevek teljes mérési körben, rendezett sorrendben használhatók. A 90 alapmérés és a 10 kiegészítő hely teljességét külön ellenőrizd.
 
-### 4.3. A régi VALEO és QS9000 képletek védelme
+### 4.4. Legacy eredmények védelme
 
-A BASE fájlokban továbbra is szerepelnek a korábbi számítások. Például a `CAPA QS9000!I7` cellában az eredeti `=(E8)/(I12)` képlet látható. A `rrmain.py` új `guard_legacy_results()` függvénye a kész riportban tesz ezek köré ellenőrző képleteket. Így a régi tűrésarányokhoz 90 numerikus alapmérés, nem állandó mérési sor és két megfelelő sorrendű, numerikus határ szükséges. A hiányzó nyers értékek nem jelenhetnek meg érvényes nullaként a védett hivatkozásokban. A nem számítható legacy eredmények üresen maradnak, az összesítő minősítése is ellenőrzi a kapcsolódó értéket.
+A `guard_legacy_results()` az elkészült riportban ellenőrző képletekkel védi a korábbi VALEO/QS9000 eredményeket. A legacy tűrésarányhoz 90 numerikus alapmérés, változó mérési sor és megfelelő sorrendű, két numerikus határ szükséges. Hiányzó megfigyelés ne váljon érvényes nullává. A nem számítható eredmény üres; az összesítő is figyelembe veszi a számíthatóságot. A tűréstől független MSA4/EMP mutatók saját feltételeik szerint értékelhetők. Ez képletvédelem, nem feltételes formázás.
 
-A tűréstől független MSA4 és EMP mutatók ettől még értékelhetők, ha saját matematikai feltételeik teljesülnek. A feltételes formázás önmagában nem javítja meg a képleteket; a fenti védelem a generált riport része, nem a változatlanul hagyott BASE fájloké.
+## 5. Minősítés és színjelmagyarázat
 
-## 5. Egységes feltételes formázás
+A színek megjelenítését kizárólag a munkafüzet saját szabályai végzik. A numerikus audit nem a cella háttérszínéből dönti el, hogy egy mutató elfogadható-e.
 
-Ez a rész a fent felsorolt mindhárom Cpk- és mind a négy Gage R&R-sablonra vonatkozik. A színek nem kézzel festett eredménycellák: az Excel feltételes formázási képletei állítják be őket az érték és a szükséges bemenetek alapján. A vizsgált szabályok a háttér és a betű színét is kezelik.
+| Általános jelentés | Háttér |
+| --- | --- |
+| Megfelelő | Világoszöld `#E2F0D9` |
+| Nem megfelelő | Világospiros `#FFC7CE` |
+| Felülvizsgálandó, ahol van köztes értékelés | Világossárga `#FFF2CC` |
+| Nem értékelhető | Világosszürke `#E7E6E6` |
 
-| Jelentés | Háttér | HEX |
-| --- | --- | --- |
-| Megfelelő / elfogadható | Világoszöld | `#E2F0D9` |
-| Nem megfelelő | Világospiros | `#FFC7CE` |
-| Felülvizsgálandó, ahol van köztes értékelés | Világossárga | `#FFF2CC` |
-| Nem értékelhető | Világosszürke | `#E7E6E6` |
+A jelmagyarázat az egységesített értékelési színekre, nem az összes grafikon- és fejlécstílusra vonatkozik. A normál Arial betűstílusok, kiemelések és oldalkialakítás külön kezelhetők.
 
-### 5.1. Nyers mérési adatok – mindkét vizsgálatban
+### 5.1. Nyers adatok (Cpk és R&R)
 
-A nyers mérés megfelelősége az eredeti terméktűréstől függ, nem a Cpk vagy az R&R célértékétől. A határral pontosan megegyező mérés érvényes, pozitív szélességű tűrés esetén még megfelelő. Egyoldali tűrésnél a meglévő határ alapján történik az értékelés.
+A nyers adatok minősítése a tényleges termékspecifikáció alapján történik, nem a képességi cél alapján. Egy érvényes tűréshatárra eső érték még tűrésen belüli.
 
-| LSL | USL | Mérés | Szín |
-| ---: | ---: | ---: | --- |
-| 0 | 10 | 5 | Zöld |
-| 0 | 10 | 0 vagy 10 | Zöld |
-| 0 | 10 | -1 vagy 11 | Piros |
+| LSL | USL | Mérés | Elvárt jelzés |
+| ---: | ---: | --- | --- |
+| 0 | 10 | 5, 0 vagy 10 | Zöld |
+| 0 | 10 | −1 vagy 11 | Piros |
 | 0 | 0 | 0 | Szürke |
 | 100 | 100 | 100 | Szürke |
 | 10 | 0 | 5 | Szürke |
 | — | — | 5 | Szürke |
 | 0 | 10 | Hiányzik vagy nem numerikus | Szürke |
-| — | 10 | 5 | Zöld |
-| — | 10 | 11 | Piros |
-| 0 | — | -1 | Piros |
+| — | 10 | 5 / 11 | Zöld / piros |
+| 0 | — | −1 | Piros |
 
-A `—` hiányzó határt jelent, nem nullát. Ha mindkét határ hiányzik, érvénytelen a tűrés vagy $USL=LSL$, a mérés akkor is szürke, ha számértéke egyébként ismert. A szürke nem elfogadást és nem hibás terméket jelent, hanem azt, hogy az adott feltételekkel nincs érvényes minősítés. A nyersadat-szabályok a megnevezett jellemzőkhöz tartozó cellákat színezik; a kihagyott, név nélküli pozíciók nem kapnak ilyen minősítést. A Cpk 200 előkészített mérési helyén a névvel ellátott sor fel nem használt cellái is szürkék lehetnek.
+A `—` hiányzó specifikáció, nem nulla. A szürke nem elfogadott mérés, hanem nem értékelhető állapot. A név nélküli pozíciók nem kapnak mérési minősítést; a névvel ellátott, de fel nem használt Cpk mintacellák szürkék lehetnek.
 
-### 5.2. Cpk eredmények
+### 5.2. Cpk minősítés
 
-A fix 6σ sablonban az értékelési küszöb 1,67. Mindkét beállítható sablonban a `Characteristic chart!B8` cella pozitív célértéke ($T$) határozza meg a küszöböt.
+A fix BASE küszöbe 1,67. A két konfigurálható változatban a `Characteristic chart!B8` pozitív értéke határozza meg az aktuális célt ($T$). A fő adatlap B oszlopában a célhivatkozás:
 
-| Érték | Minősítés |
-| --- | --- |
-| $C_{pk}\geq T$ | Zöld |
-| $C_{pk}<T$ (a negatív értéket is beleértve) | Piros |
-| Nem számítható Cpk vagy érvénytelen célérték | Szürke |
-
-A fő adatlap B oszlopának Cpk-szabályait a generátor újra létrehozza, a nyersadat- és egyéb ismert szabályokat bővíti. A `Characteristic chart` kiválasztott Cpk-értéke, nyers adatai és külön határ-/sávjelzői is tartalmaznak feltételes formázást. A sárga sávjelzés nem jelenti automatikusan a termék tűrésen kívüliségét.
-
-### 5.3. R&R eredmények
-
-A százalékos GRR-értékeknél az adott mutató érvényességi feltételeinek teljesülése esetén:
-
-| GRR | Értékelés | Szín |
-| --- | --- | --- |
-| 10% alatt | CAPABLE / ALKALMAS | Zöld |
-| 10%-tól 30% alatt | REVIEW REQUIRED / FELÜLVIZSGÁLANDÓ | Sárga |
-| 30%-tól | NOT CAPABLE / NEM ALKALMAS | Piros |
-| Nem értékelhető, illetve a megfelelő mutatónál nincs variáció | Szürke |
-
-Az Excel a 10%-ot 0,1, a 30%-ot 0,3 számértékként kezeli a százalékos formátumú cellákban. A köztes tartomány nem automatikus elfogadás: az alkalmazást és a vevői előírásokat is figyelembe kell venni.
-
-A `RECAPITULAT` legacy értékelése két érvényes határt és teljes, 90 értékből álló alapmérést igényel; ezért hiányzó vagy nulla szélességű tűrésnél ott szürke jelzés várható. A tűréstől független MSA4 és EMP mutatók külön szabályok szerint értékelhetők, így egy hiányzó terméktűrés nem indokolja minden statisztikai eredmény automatikus szürkére váltását. A teljességjelző, NDC, EMP és a cél-Cpk saját minősítési szabályokat használ; a GRR 10/30%-os határa nem vonatkozik minden ilyen mutatóra.
-
-### 5.4. Betűtípus és méret
-
-A hét aktuális BASE cellastílusaiban a betűtípus Arial. A normál adatok és feliratok jellemzően 10 pontosak, a hangsúlyosabb elemek 12 pontosak, a főcímek 16 pontosak; az R&R apróbb megjegyzéseinél 8 pontos méret is előfordul. A táblákban a meglévő félkövér és dőlt kiemelések, szegélyek, igazítások és fejlécszínek megmaradnak. Az új R&R generátor a létrehozott EMP-/célsávoldal címsoraihoz is Arial 12 pontos betűtípust ad meg.
-
-A színjelmagyarázat az egységesített értékelési szabályokra vonatkozik, nem minden grafikon-, fejléc- vagy egyéb díszítőszínre.
-
-## 6. Eltérő vagy hibás tűrések kezelése
-
-Azonos sorrendű jellemzőknél, ha a DCL-fájlok névleges értéke, nyers LSL/USL mezője eltér, vagy a tűrés számítása hibás, a frissített generátorok alapból döntést kérnek:
-
-| Válasz | Eredmény |
-| --- | --- |
-| `Y` vagy `I` | Folytatás, az adott jellemző nyers adatai megmaradnak, numerikus képesség-/R&R-értékelés nélkül. |
-| `S` vagy Enter | A jellemző kihagyása, üres pozíció megtartása. |
-| `N` | A riportkészítés megszakítása; az adott vizsgálat korábbi riportja nem kerül felülírásra. |
-
-A `--characteristic-mismatch ask` az alapértelmezés; az `include` és `skip` mód automatikusan választ. A `--ignore-gravir-identifier` a felismert GRAVIR-azonosítókat az `ask` módban automatikusan nyers adatként kezeli. A jellemzők neve, sorrendje, darabszáma és mértékegysége továbbra is szerkezeti ellenőrzés alá esik. A program nem rendel automatikusan egymáshoz különböző jellemzőket.
-
-Ha a két tűréshatár azonos, az új generátorok alapból megtartják a méréseket és a határokat, jelzik az esetet a limit-auditban, és folytatják a futást. A nyersadat-színezés szürke; az ebből a nulla szélességből származó tűrésarány nem érvényes. Szigorú ellenőrzéshez mindkét programban a `--strict-limits` használható. A `--accept-inferred` megmaradt, de a nulla szélességű tűrés alapértelmezett megtartásához nem kell; a két kapcsoló nem használható együtt.
-
-A döntéseket a `cpk_mismatch_audit.csv`, illetve az `rr_mismatch_audit.csv` rögzíti. A CSV-fájlokat a kész riporttal együtt érdemes ellenőrizni.
-
-## 7. Újraszámolás és A4 nyomtatás
-
-A program úgy menti a riportot, hogy az Excel megnyitáskor újraszámolja a képleteket. A Python nem helyettesíti az Excel számítását. A mentett képleteredmény, grafikon-gyorsítótár vagy szín önmagában nem bizonyítja, hogy az aktuális mérésekből már megtörtént a számítás.
-
-| Fájlnév | A feltöltött BASE grafikonlapja | A generált riport grafikonlapja |
-| --- | --- | --- |
-| `base_Cpk_6sigma_EN.xlsx` | Nincs külön mentett nyomtatási terület vagy A4-beállítás | A4 fekvő, A1:L31, egy oldalra igazítva |
-| `base_Cpk_configurable_target_EN.xlsx` | Nincs külön mentett nyomtatási terület vagy A4-beállítás | A4 fekvő, A1:L31, egy oldalra igazítva |
-| `base_Cpk_configurable_target_HU.xlsx` | A4 fekvő, A1:L31 | A4 fekvő, A1:L31, egy oldalra igazítva |
-| `base_RR_6sigma_MSA4_A4_EMP_EN.xlsx` | Nincs külön mentett nyomtatási terület vagy A4-beállítás | A4 álló, 85%, 8 nyomtatási terület |
-| `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` | Nincs külön mentett nyomtatási terület vagy A4-beállítás | A4 álló, 85%, 8 nyomtatási terület |
-| `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | Nincs külön mentett nyomtatási terület vagy A4-beállítás | A4 álló, 85%, 9 nyomtatási terület |
-| `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | Nincs külön mentett nyomtatási terület vagy A4-beállítás | A4 álló, 85%, 9 nyomtatási terület |
-
-A Cpk adatlap nyomtatási területe az A–L oszlopokra és a tényleges eredménysorokra igazodik; a nyersadat-mátrix nem része ennek az alap nyomtatási területnek. A négy R&R-fájlnévben szereplő `A4` a generátorral beállított grafikonlap-elrendezésre utal. A 8, illetve 9 nyomtatási terület tervezett oldalszám, nem garantált oldaltörés. A tényleges tördelés az Excel és a nyomtató beállításaitól függ. A legacy táblák és az összesítő nyomtatási képét külön ellenőrizd.
-
-## 8. Tesztelés és az audit munkalapja
-
-A [cpk_measurement_audit.py](cpk_measurement_audit.py) és az [rr_measurement_audit.py](rr_measurement_audit.py) a generált riporthoz tartozó elkülönített tesztelésre szolgál. Az audit eredményei, megjegyzései és szimulált adatai kizárólag a `SYNTHETIC TEST AUDIT` munkalapra kerülnek a külön `_SYNTHETIC_TEST_ONLY` jelölésű másolatban. A frissített audit nem helyez új cellajegyzeteket a fő munkalapokra, nem cseréli le az ottani méréseket, és nem módosítja az eredeti riport grafikonjait vagy képleteit.
-
-A szimulált adat nem valós mérési bizonyíték. A tesztmásolatot ne használd termékfelszabadításhoz, vevői mérési jegyzőkönyvként vagy éles import alapjaként. A BASE fájlok és a kész riportok maradjanak elkülönítve.
-
-## 9. Ellenőrzés éles használat előtt
-
-- Ellenőrizd a kiválasztott sablon teljes elérési útját; ha a NAS nem érhető el, a helyi tartalék példány eltérő verziójú lehet.
-- Nyisd meg az elkészült fájlt Excelben, számoltasd újra, és nézz meg egy megfelelő, egy nem megfelelő, egy hiányzó és egy nulla tűrésmezős mérést. Ellenőrizd az egyoldali tűrést is.
-- A két konfigurálható Cpk és a két konfigurálható R&R változatnál módosítsd a célértéket egy elkülönített próbariportban. A célsávnak követnie kell a változást, de az eredeti mérésekből számolt statisztikáknak nem szabad ettől megváltozniuk.
-- 50-nél több R&R-jellemzőnél ellenőrizd az 50. és 51. jellemzőt, valamint az utolsót: összesítő, nyersadat-színezés, grafikonválasztó, hivatkozások és aláírási blokk.
-- 996-nál több Cpk-jellemzőnél ellenőrizd az utolsó négy új sor képleteit, színezését és a jellemzőválasztót. A 1000. jellemző az 1004. sorba kerül.
-- Nézd át a CSV ellenőrző fájlokat, a nyomtatási képet és a mentést. Az Excelben nyitva lévő kimeneti fájl akadályozhatja a felülírást.
-
-A helyi programverzió ellenőrzéséhez például:
-
-```powershell
-Select-String -Path .\cpkmain.py -Pattern 'MAX_CHARACTERISTICS','extend_report_capacity','select_template'
-Select-String -Path .\rrmain.py -Pattern 'revision 4.1','resize_workbook','guard_legacy_results','PART_SLOT_NAME','strict-limits'
-Select-String -Path .\rr_layout.py -Pattern 'resize_result_formatting','K8:K57','L8:L57'
+```excel
+INDIRECT("'Characteristic chart'!$B$8")
 ```
 
-A régi EXE nem frissül automatikusan a Python-forrás cseréjével. A módosított forrásokat és a hozzájuk tartozó modulokat együtt használd, az EXE-ket szükség esetén készítsd el újra.
+| Érvényes eredmény | Szín |
+| --- | --- |
+| Cpk ≥ T | Zöld |
+| Cpk < T (negatív érték is) | Piros |
+| Nem számítható vagy érvénytelen cél | Szürke |
 
-**A felülvizsgálat alapja:** a 2026. december 17-én átadott hét XLSX-fájl belső szerkezete, képletei, feltételes formázása és betűstílusai, valamint a frissített `cpkmain.py`, `rrmain.py` és `rr_layout.py` forrása. A dokumentum megkülönbözteti a BASE fájlokban ténylegesen tárolt elrendezést a generáláskor hozzáadott bővítésektől és képletvédelmektől. Az útmutató elkészítésekor nem módosítottuk a sablonokat, nem ellenőriztük a távoli ZIP bináris tartalmát, és nem futtattunk új teljes Excel-/Windows EXE-tesztet.
+Az angol konfigurálható BASE-ból két régi, fix 1,67-es szabályt eltávolítottunk, hogy ne írják felül a beállítható cél minősítését. A magyar változatban ilyen ütközés nem volt. A fix sablon saját szabályai változatlanul 1,67-et használnak. A grafikonlap külön sávjelzése nem azonos a termék tűrésminősítésével.
+
+### 5.3. R&R minősítés
+
+| Érvényes GRR | Értékelés | Szín |
+| --- | --- | --- |
+| < 10% | CAPABLE / ALKALMAS | Zöld |
+| ≥ 10%, < 30% | REVIEW REQUIRED / FELÜLVIZSGÁLANDÓ | Sárga |
+| ≥ 30% | NOT CAPABLE / NEM ALKALMAS | Piros |
+| Nem számítható (vagy az adott mutatónál nincs variáció) | Nem értékelhető | Szürke |
+
+A százalékos Excel-cellákban 10% = 0,1 és 30% = 0,3. A köztes tartomány alkalmazásfüggő felülvizsgálatot igényel. A legacy összesítő és az MSA4/EMP eredmények eltérő számíthatósági feltételekhez kötöttek; hiányzó tűrés esetén nem szükségszerű minden mutató szürke. Az NDC, EMP, teljesség, szabályozókártya és cél-Cpk saját szabályokat követnek. Az audit szigorúbb jelzései nem feltétlenül azonosak a riport GRR minősítési színeivel.
+
+### 5.4. Karbantartás Excelben
+
+A BASE másolatán nyisd meg a **Kezdőlap → Feltételes formázás → Szabályok kezelése** ablakot. A megfelelő munkalap összes szabályát jelenítsd meg. Ellenőrizd az alkalmazási tartományt, relatív és abszolút cellahivatkozásokat, a sorrendet, a leállítási feltételeket és az érvénytelen bemenetek kezelését. Célértékhez kötött sablonnál ne adj hozzá a célhivatkozást felülíró fix küszöböt. A grafikonlap és az adatlap szabályait egyaránt ellenőrizd.
+
+Szín vagy tartomány módosításához nem kell Python-kódot módosítani. Ha a numerikus elfogadási politika változik, külön ellenőrizd az audit küszöbértékeit és a riport minősítési képleteit; a megjelenítés önmagában nem változtatja meg az auditot.
+
+## 6. Eltérő vagy hibás tűrések
+
+A generátorok az egyező szerkezetű DCL-fájlok eltérő jellemzőmetaadatait és hibás tűréseit felülvizsgálatra jelezhetik. Az alapértelmezett `--characteristic-mismatch ask` módban a választás:
+
+| Válasz | Hatás |
+| --- | --- |
+| Y / I | Nyers megfigyelések megtartása numerikus értékelés nélkül az érintett jellemzőnél. |
+| S / Enter | Jellemző kihagyása, pozíció megőrzése. |
+| N | Riportkészítés megszakítása. |
+
+Az `include` és `skip` mód automatizálja ezt a döntést. A `--ignore-gravir-identifier` a felismert GRAVIR-azonosítókat az `ask` módban nyers megfigyelésként kezeli. A név, sorrend, darabszám és egység szerkezeti ellenőrzése megmarad. A döntések a `cpk_mismatch_audit.csv` vagy `rr_mismatch_audit.csv` állományban követhetők.
+
+Nulla tűrésmezőnél a generátor alapból megtartja az adatokat és jelzi az esetet a limit-auditban. Szigorú tiltáshoz `--strict-limits` használható; ez nem kombinálható a `--accept-inferred` kapcsolóval. A tűréspolitikát a `tolerance_policy.py` és `tolerance_config.json` kezeli; ez független az Excel színeitől. További információ: [README_CPK.md](README_CPK.md), [README_RANDR.md](README_RANDR.md).
+
+## 7. Újraszámítás és nyomtatás
+
+A generátor a riport újraszámítását kéri az Excel megnyitásakor. A Python nem helyettesíti a teljes Excel számítási motort. A mentett gyorsítótár, diagramadat vagy korábbi megjelenítési állapot nem önmagában érvényes eredmény.
+
+| Riport | Grafikonlap generált nyomtatási beállítása |
+| --- | --- |
+| Cpk, mindhárom változat | A4 fekvő; `A1:L31`; egy oldalra igazítva |
+| R&R fix 6σ, EN/HU | A4 álló, 85%; nyolc tervezett nyomtatási terület |
+| R&R konfigurálható, EN/HU | A4 álló, 85%; kilenc tervezett nyomtatási terület |
+
+A Cpk adatlap nyomtatási tartománya az A:L oszlopok és a tényleges eredménysorok szerint alakul. A nyersadat-mátrix nem része ennek a tartománynak. A BASE nyomtatási beállításai eltérhetnek a generált riporttól. A lapok tényleges tördelését az Excel és a nyomtató alapján ellenőrizd, beleértve a legacy táblákat és az összesítőt is.
+
+## 8. Audit és elkülönített tesztelés
+
+### Cpk
+
+A [cpk_measurement_audit.py](cpk_measurement_audit.py) külön szintetikus szoftvertesztelési munkafolyamatot támogat. A tesztadatok nem valódi mérési bizonyítékok; a `_SYNTHETIC_TEST_ONLY` jelölésű másolat és `SYNTHETIC TEST AUDIT` munkalap nem használható termékfelszabadításra vagy vevői mérési jegyzőkönyvként. A tesztet tartsd elkülönítve az éles riportoktól. Részletek: [README_CPK.md](README_CPK.md).
+
+### R&R
+
+A frissített [rr_measurement_audit.py](rr_measurement_audit.py) az eredeti riportot csak olvassa. A nyers mérésekből újraszámított mutatókat egyenként értékeli, és a rendelkezésre álló numerikus Excel-cache értékeket összehasonlítja. A jelzésekhez intézkedési javaslatot és interaktív választási lehetőséget ad. A szín, feltételes formázás, grafikon és mérési bizonyíték nem módosul.
+
+```powershell
+python .\rr_measurement_audit.py "C:\Measurements\RR\RR_123.xlsx"
+python .\rr_measurement_audit.py "C:\Measurements\RR" --non-interactive
+python .\rr_measurement_audit.py "C:\Measurements\RR" --list-only
+```
+
+| Kimenet | Tartalom |
+| --- | --- |
+| `<riport>_FULL_AUDIT.csv` | Teljes mutatószintű audit. |
+| `<riport>_FLAGS.csv` | Eltérések, felülvizsgálandó és nem értékelhető mutatók. |
+| `<riport>_ACTION_PLAN.csv` | Interaktív felülvizsgálatkor rögzített intézkedések. |
+
+A `--non-interactive` nem készít intézkedési tervet. A hiányzó Excel-cache nem akadályozza önmagában a mérésekből történő számítást, de az adott érték összevetése nem végezhető el. A teljes küszöb- és kapcsolólista a [README_RANDR.md](README_RANDR.md) dokumentumban van. Az intézkedések célja a mérési rendszer vagy folyamat tényleges javítása és ellenőrzése, nem az eredeti mérési értékek átírása.
+
+## 9. Telepítési és regressziós ellenőrzés
+
+- A három Cpk és négy R&R XLSX fájlt az új generátorokkal együtt telepítsd; a NAS és a helyi példányok verziója egyezzen.
+- Excelben nyisd meg, számoltasd újra a próbariportot, és vizsgáld meg a határon lévő, határon kívüli, hiányzó, egyoldali és nulla tűrésmezős méréseket.
+- A két konfigurálható Cpk BASE esetén próbálj ki az 1,67 alapértéknél kisebb és nagyobb pozitív B8 célt. Az adatlap és a grafikonlap minősítésének a célt kell követnie; a mért Cpk nem változhat.
+- A konfigurálható R&R változatok B2 célját és a D281 módszerválasztót külön teszteld. Ellenőrizd, hogy a célérték nem írja át az MSA4/EMP alapmutatókat.
+- R&R: ellenőrizd az 50., 51. és 1000. jellemzőt, a VALEO/QS9000 hivatkozásokat, az összesítőt, a választót és az aláírási blokkot. 1000 felett ellenőrizd és szükség esetén bővítsd a BASE formázási tartományait.
+- Cpk: ellenőrizd a 997–1000. jellemzőket az 1001–1004. sorban és a 200. mintát a HH oszlopban.
+- Az Excel szabálykezelőjében hasonlítsd össze a BASE és a generált riport feltételes szabályait és alkalmazási tartományait. A generálás nem változtathatja meg őket.
+- Ellenőrizd a numerikus audit CSV-ket, a nyomtatási előnézetet és az újranyitást. Zárd be a kimeneti fájlt az újragenerálás előtt.
+
+A generátorok forrásának gyors ellenőrzése PowerShellben (az alábbi keresésnél nem várható találat az eltávolított feltételes formázási kódra):
+
+```powershell
+Select-String -Path .\cpkmain.py,.\rrmain.py,.\rr_layout.py -Pattern 'conditional_formatting','FormulaRule','CellIsRule','resize_result_formatting'
+```
+
+Ez szöveges ellenőrzés, nem helyettesíti a generálás utáni munkafüzet-összehasonlítást. A régi EXE nem frissül a Python-fájlok cseréjétől; szükség esetén az új modulokkal építsd újra.
+
+### 9.1. Ellenőrzött BASE állományok
+
+A 2026. december 18-i frissítéshez tartozó helyi XLSX-fájlok csomagszerkezete és feltételes formázási definíciói alapján:
+
+| BASE | Feltételes szabályok száma | Grafikonok |
+| --- | ---: | ---: |
+| `base_Cpk_6sigma_EN.xlsx` | 29 | 1 |
+| `base_Cpk_configurable_target_EN.xlsx` | 32 | 1 |
+| `base_Cpk_configurable_target_HU.xlsx` | 32 | 1 |
+| `base_RR_6sigma_MSA4_A4_EMP_EN.xlsx` | 111 | 9 |
+| `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` | 111 | 9 |
+| `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | 120 | 10 |
+| `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | 120 | 10 |
+
+A hét ellenőrzött BASE nem tartalmaz külső munkafüzet-hivatkozási csomagrészt. A táblázat a helyi frissített fájlokra, nem egy korábbi ZIP vagy a távoli GitHub bináris állományaira vonatkozik. A szabálydefiníciók ellenőrzése nem Excel-renderelési vagy teljes DCL/Windows EXE regressziós teszt; ezeket az éles telepítés előtt külön kell elvégezni.

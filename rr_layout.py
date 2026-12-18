@@ -1,8 +1,8 @@
 """Expand the supplied R&R seed layout to the actual DCL characteristic count.
-
 The 50 existing characteristics are a *template seed*, not a report limit.
 No statistical estimator is changed. The 90 study + 10 extra observation rows
 are deliberately fixed. Uses the same openpyxl dependency as rrmain.
+Conditional-format rules and ranges belong to the selected Excel BASE workbook.
 """
 from copy import copy
 import re
@@ -18,7 +18,6 @@ RECAP = 'RECAPITULAT'
 VALEO = 'CAPA VALEO'
 QS = 'CAPA QS9000'
 
-
 def check_count(n):
     if not 1 <= n <= MAX_CHARACTERISTICS:
         raise ValueError(f'Characteristic count {n} outside Excel column capacity (1..{MAX_CHARACTERISTICS}).')
@@ -30,12 +29,10 @@ def copy_cell(source, destination, value):
     if source.comment is not None:
         destination.comment = copy(source.comment)
 
-
 def clone_row_dimension(ws, source, destination):
     if source in ws.row_dimensions:
         d = copy(ws.row_dimensions[source]); d.index = destination
         ws.row_dimensions[destination] = d
-
 def shifted_formula(formula, sheet, index):
     """Replicate characteristic #1 into #index+1, with sheet-specific strides.
     A normal Excel copy-down would incorrectly shift references to the other
@@ -67,7 +64,6 @@ def shifted_formula(formula, sheet, index):
             rd, cd = strides[sheet]
             token.value = Translator.translate_range(value, rd, cd)
     return '=' + ''.join(token.value for token in tokens)
-
 def legacy_resize(ws, n, stride, title_col):
     old = SEED_CHARACTERISTICS
     if n > old:
@@ -89,7 +85,6 @@ def legacy_resize(ws, n, stride, title_col):
         for row in list(ws.row_dimensions):
             if row > n*stride:
                 del ws.row_dimensions[row]
-
 def recap_resize(ws, n):
     old_last = 7 + SEED_CHARACTERISTICS
     last = 7 + n
@@ -134,48 +129,6 @@ def recap_resize(ws, n):
         dst = ws.cell(row + last-old_last,col)
         dst.value = v; dst.data_type = typ; dst._style = style
 
-
-def resize_result_formatting(wb, n):
-    """Resize the bounded conditional-format ranges in the R&R BASE templates.
-
-    Keep every rule's origin, formula, priority and differential style intact.
-    Full-width (XFD) and chart rules already cover the required results.
-    Both the original split recap rules and the newer combined ranges work.
-    """
-    check_count(n)
-    last_col = get_column_letter(FIRST_COL + n - 1)
-    last_recap = 7 + n
-    ranges = {
-        MEASUREMENT: {'F5:BC104': f'F5:{last_col}104'},
-        RECAP: {
-            'K8:K57': f'K8:K{last_recap}',
-            'L8:L57': f'L8:L{last_recap}',
-            'K9:K57': f'K9:K{last_recap}' if n > 1 else None,
-            'L9:L57': f'L9:L{last_recap}' if n > 1 else None,
-        },
-        VALEO: {
-            'D30:D1990': f'D30:D{40*(n-1)+30}',
-            'F30:F1990': f'F30:F{40*(n-1)+30}',
-        },
-        QS: {'I7:I987': f'I7:I{20*(n-1)+7}'},
-    }
-    for sheet, mapping in ranges.items():
-        cf = wb[sheet].conditional_formatting
-        # Work from a snapshot: changing a dictionary key's sqref in place
-        # would invalidate its hash. Preserve rule order and original styles.
-        original = list(cf._cf_rules.items())
-        cf._cf_rules.clear()
-        for key, rules in original:
-            addr = str(key.sqref)
-            target = mapping.get(addr, addr)
-            if target is None:
-                continue
-            if target != addr:
-                key = copy(key)
-                key.sqref = target
-            cf._cf_rules.setdefault(key, []).extend(rules)
-
-
 def configure_selector(graph, n):
     """Unbounded numeric prefix, one selector, one set of chart source tables."""
     lastrow = 4+n
@@ -207,7 +160,6 @@ def configure_selector(graph, n):
             validation.formula1 = f'$R$5:$R${lastrow}'
             found = True
     if not found: raise ValueError('Missing characteristic dropdown validation.')
-
 def resize_workbook(wb, n):
     check_count(n)
     ws = wb[MEASUREMENT]
@@ -238,5 +190,5 @@ def resize_workbook(wb, n):
     legacy_resize(wb[VALEO],n,40,3)
     legacy_resize(wb[QS],n,20,1)
     recap_resize(wb[RECAP],n)
-    resize_result_formatting(wb,n)
+    # The BASE workbook owns all conditional-format ranges and rules.
     configure_selector(wb[GRAPH],n)

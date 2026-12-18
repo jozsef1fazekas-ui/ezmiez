@@ -10,8 +10,6 @@ try:
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
     from openpyxl.workbook.properties import CalcProperties
-    from openpyxl.formatting.rule import FormulaRule
-    from openpyxl.styles import Font, PatternFill
     from openpyxl.worksheet.page import PageMargins
     from tolerance_policy import (Spec, calculate_spec, scalar, MISSING, resolve_policy,
                                   write_limit_audit, check_review)
@@ -22,8 +20,6 @@ import sys
 import traceback
 import os
 import tempfile
-
-
 # ==========================================================
 # ROOT DIRECTORY
 # Works as .py and PyInstaller .exe
@@ -33,7 +29,6 @@ if getattr(sys, "frozen", False):
     ROOT = Path(sys.executable).resolve().parent
 else:
     ROOT = Path(__file__).resolve().parent
-
 SHARED_TEMPLATE_DIR = Path(
     r"\\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\current___dynamic"
 )
@@ -42,8 +37,6 @@ TEMPLATE_NAMES = (
     "base_Cpk_configurable_target_EN.xlsx",
     "base_Cpk_configurable_target_HU.xlsx",
 )
-
-
 # ==========================================================
 # DEBUG
 # ==========================================================
@@ -55,7 +48,6 @@ FIRST_DATA_ROW = 5
 SEED_LAST_ROW = 1000
 LAST_DATA_ROW = FIRST_DATA_ROW + MAX_CHARACTERISTICS - 1
 CHART_SHEET = "Characteristic chart"
-
 
 def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
     """Select a BASE workbook once per run; NAS first, visible local fallback."""
@@ -70,7 +62,6 @@ def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
             except OSError:
                 continue
         return None
-
     if explicit is not None:
         explicit = Path(explicit).expanduser()
         # An explicit existing path wins. A bare supported filename also works.
@@ -84,7 +75,6 @@ def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
             raise ValueError(f"Excel template not found: {explicit}")
         print(f"Selected template: {selected}")
         return selected
-
     candidates = [locate(name) for name in TEMPLATE_NAMES]
     print("\n" + "=" * 70 + "\nSELECT CPK TEMPLATE\n" + "=" * 70)
     print(f"Template directory: {template_dir}")
@@ -108,14 +98,9 @@ def select_template(explicit=None, template_dir=SHARED_TEMPLATE_DIR):
                 print(f"Selected template: {selected}")
                 return selected
         print("Choose the number of an available template, or Q to cancel.")
-
-
-
 def log(msg):
     if DEBUG:
         print(f"[DEBUG] {msg}")
-
-
 # ==========================================================
 # HELPERS
 # ==========================================================
@@ -127,7 +112,6 @@ def prompt_required(prompt):
             return value
         print("Please enter a nonempty value without invalid control characters.")
 
-
 def report_names(product_designation):
     """Build Windows-compatible filenames and Excel-compatible sheet names."""
     filename_product = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", product_designation)
@@ -136,7 +120,6 @@ def report_names(product_designation):
     filename_product = (filename_product.encode("utf-16-le")[:246 * 2]
                         .decode("utf-16-le", errors="ignore").rstrip(" ."))
     filename_product = filename_product or "Product"
-
     sheet_name = re.sub(r"[\[\]:*?/\\\x00-\x1f]", "_", product_designation)
     # Excel limits sheet titles to 31 characters and disallows leading/trailing apostrophes.
     sheet_name = (sheet_name.encode("utf-16-le")[:31 * 2]
@@ -144,7 +127,6 @@ def report_names(product_designation):
     if sheet_name.casefold() == "history":
         sheet_name += "_"  # Reserved by Excel.
     return f"Cpk_{filename_product}.xlsx", sheet_name
-
 
 def select_report_worksheet(wb):
     """Find the source sheet by its table, regardless of the active Excel tab."""
@@ -188,7 +170,6 @@ def select_report_worksheet(wb):
     log(f"Selected report sheet: {ws.title!r} (CpkSource)")
     return ws
 
-
 def populate_report_header(ws, product_designation, equipment_id, sheet_name):
     # The chart resolves its source by product ID or the report worksheet name.
     # Reject a collision rather than accidentally pointing the chart at itself.
@@ -206,13 +187,10 @@ def populate_report_header(ws, product_designation, equipment_id, sheet_name):
     # Avoid CELL("filename") depending on a previous save or unsaved workbook.
     ws["N2"] = sheet_name
     ws["N2"].data_type = "s"
-
-
 # A single numeric measurement, optionally followed by a unit.
 # Do not extract the first half of composite values such as 0.59_0.41.
 def extract_numeric(text):
     return scalar(text)[0]
-
 
 def read_dcl(file):
     """Parse every record exactly once; never silently drop a test."""
@@ -235,10 +213,8 @@ def read_dcl(file):
         raise ValueError(f"No test records in {file.name}")
     return records
 
-
 class ReviewCancelled(Exception):
     """The user deliberately stopped generation; not a processing failure."""
-
 
 def choose_characteristic_action(mode):
     """Continue safely, skip a row, or stop the run without a fatal error."""
@@ -260,7 +236,6 @@ def choose_characteristic_action(mode):
         if answer in ("n", "no", "q", "quit", "stop", "cancel"):
             return "cancel"
         print("  Enter Y, I, S or N.")
-
 
 def review_characteristic_mismatches(samples, signature_of, measurement_of,
                                      gravir_predicate, auto_gravir, mode, audit_path,
@@ -285,7 +260,7 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
                            if actual != expected]
             if differences:
                 limit_differences = sum(actual[2:] != expected[2:]
-                                        for _, _, actual in observed)
+                                        for _, _, actual in differences)
                 issue = ("Inconsistent raw LSL/USL between DCLs" if limit_differences
                          else "Inconsistent nominal between DCLs")
                 path, _, actual = differences[0]
@@ -337,7 +312,6 @@ def review_characteristic_mismatches(samples, signature_of, measurement_of,
               f"skipped: {sum(v == 'skip' for v in decisions.values())}")
     return decisions
 
-
 def is_gravir_identifier(record):
     """Recognize the observed GRAVIR text identifier with placeholder limits."""
     _, name, _, nominal, lower, upper = record
@@ -346,13 +320,10 @@ def is_gravir_identifier(record):
             and re.search(r"[A-Za-z]", nominal) is not None
             and re.search(r"[0-9]", nominal) is not None)
 
-
 def signature(record):
     # Keep repeated test names as separate rows. Nominal and raw
     # tolerances must also agree at each position across all files.
     return (record[1], record[3], record[4], record[5])
-
-
 # Exact characteristic names observed as process commands or status steps
 # in the supplied FCT samples. Do not suppress a genuine numeric tolerance
 # merely because the nominal is zero or the readings happen to be constant.
@@ -406,7 +377,6 @@ PROCESS_STEP_NAMES = frozenset({
     "TRI13V5_TI",
 })
 
-
 def non_measurement_spec(record, index=1, policy=None, ignore_gravir_identifier=False):
     """Return a spec and classification; preserve original metadata in audit."""
     _, name, _, nominal, lower, upper = record
@@ -430,7 +400,6 @@ def non_measurement_spec(record, index=1, policy=None, ignore_gravir_identifier=
                     "process step; placeholder zero-width limits suppressed"), "process"
     return spec, ""
 
-
 def record_spec(record, index=1, policy=None):
     _, what, _, nominal, lcl, ucl = record
     try:
@@ -443,16 +412,12 @@ def calculate_limits(record, index=1, policy=None):
     spec = record_spec(record, index, policy)
     return spec.lsl, spec.usl, spec.mode
 
-
 def measurement_value(raw):
     num = extract_numeric(raw)
     if num is not None:
         return num
     # Keep PASS/FAIL and other nonnumeric measurements as text.
     return raw if raw.strip().lower() not in MISSING else None
-
-
-
 # Split coordinates are ordinary scalar DCL records created by the separate
 # dcl_coordinate_check.py tool. Only the analysis display is special here.
 SPLIT_COORDINATE_PATTERN = re.compile(
@@ -462,14 +427,12 @@ RAW_COORDINATE_PATTERN = re.compile(
     r"(?:^|_)(?:CIEX|CHROMACITY|CHROMATICITY)$", re.IGNORECASE
 )
 
-
 def write_coordinate_formulas(ws, r):
     # Name only for coordinates, categorical identifiers, and process steps.
     # Raw sample values remain in the input matrix; analysis fields stay blank.
     ws.cell(r, 1).value = f'=IF(M{r}="","",M{r})'
     for c in range(2, 13):
         ws.cell(r, c).value = None
-
 def write_formulas(ws, r, last_col, suppress_capability=False):
     """Original Cpk layout with guards for undefined/non-numeric results."""
     data = f"Q{r}:{last_col}{r}"
@@ -498,9 +461,6 @@ def write_formulas(ws, r, last_col, suppress_capability=False):
             formulas[c] = None
     for c, formula in formulas.items():
         ws.cell(r, c).value = formula
-
-
-
 def extend_report_capacity(ws):
     """Extend the existing 996-row BASE in memory; never modify the BASE file."""
     # Copy styles (not values or formulas) from the last preformatted row.
@@ -514,20 +474,7 @@ def extend_report_capacity(ws):
             destination = ws.cell(r, c)
             if not destination.has_style:
                 destination._style = copy(ws.cell(SEED_LAST_ROW, c)._style)
-    # Preserve the BASE differential styles, formulas, and rule priorities.
-    # Only the recognized characteristic ranges need to be resized.
-    ranges = {f"{a}5:{b}{SEED_LAST_ROW}": f"{a}5:{b}{LAST_DATA_ROW}"
-              for a, b in (("B", "B"), ("C", "E"), ("Q", "HH"))}
-    cf = ws.conditional_formatting
-    original = list(cf._cf_rules.items())
-    cf._cf_rules.clear()
-    for key, rules in original:
-        target = ranges.get(str(key.sqref))
-        if target is not None:
-            key = copy(key)
-            key.sqref = target
-        cf._cf_rules.setdefault(key, []).extend(rules)
-
+    # Conditional formatting is defined solely by the selected BASE workbook.
 
 def configure_report(wb, ws, limits_data, merged_data, excluded_rows, last_row):
     """Refresh dropdown, bind chart to generated tab, and configure A4 output."""
@@ -560,25 +507,7 @@ def configure_report(wb, ws, limits_data, merged_data, excluded_rows, last_row):
                         ref = getattr(source, refname, None)
                         if ref is not None:
                             setattr(ref, cachename, None)
-    # Match the report warning threshold to the configurable target when present.
-    # INDIRECT is used because Excel conditional-format expressions cannot directly
-    # reference another worksheet in older Excel versions.
-    configurable = graph["B8"].value is not None and graph["D8"].data_type == "f"
-    threshold = 'INDIRECT("\'Characteristic chart\'!$B$8")' if configurable else '1.67'
-    key = f"B5:B{LAST_DATA_ROW}"
-    try:
-        del ws.conditional_formatting[key]
-    except KeyError:
-        pass
-    # Preserve the three result states even when the BASE used older rules.
-    for formula, fill_color, font_color in (
-        (f'IFERROR(AND($M5<>"",ISNUMBER(B5),ISNUMBER({threshold}),{threshold}>0,B5<{threshold}),FALSE)', "FFFFC7CE", "FF9C0006"),
-        (f'IFERROR(AND($M5<>"",ISNUMBER(B5),ISNUMBER({threshold}),{threshold}>0,B5>={threshold}),FALSE)', "FFE2F0D9", "FF375623"),
-        (f'AND($M5<>"",IFERROR(OR(NOT(ISNUMBER(B5)),NOT(ISNUMBER({threshold})),{threshold}<=0),TRUE))', "FFE7E6E6", "FF595959"),
-    ):
-        ws.conditional_formatting.add(key, FormulaRule(
-            formula=[formula], fill=PatternFill("solid", fgColor=fill_color),
-            font=Font(color=font_color), stopIfTrue=True))
+    # Excel evaluates the BASE workbook's existing rules and target references.
     for sheet, area, height in ((graph, "A1:L31", 1), (ws, f"A1:L{last_row}", 0)):
         sheet.print_area = area
         sheet.sheet_properties.pageSetUpPr.fitToPage = True
@@ -596,8 +525,6 @@ def configure_report(wb, ws, limits_data, merged_data, excluded_rows, last_row):
     wb.calculation.calcMode = "auto"
     wb.calculation.fullCalcOnLoad = True
     wb.calculation.forceFullCalc = True
-
-
 # ==========================================================
 # MAIN
 # ==========================================================
@@ -637,11 +564,9 @@ def main(argv=None):
     found = 0
     completed = 0
     failures = []
-
     def scan_error(exc):
         failures.append(str(exc))
         print(f"[ERROR] Cannot scan folder: {exc}")
-
     for directory, subfolders, filenames in os.walk(scan_root, onerror=scan_error):
         subfolders.sort(key=lambda name: (name.casefold(), name))
         folder = Path(directory)
@@ -662,13 +587,11 @@ def main(argv=None):
             failures.append(f"{folder}: {exc}")
             print(f"[ERROR] {folder}: {exc}")
             traceback.print_exc()
-
     if not found and not failures:
         raise ValueError(f"No DCL files found in {scan_root} or its subfolders")
     print(f"Folder summary: {completed}/{found} generated successfully.")
     if failures:
         raise RuntimeError(f"{len(failures)} folder/scan error(s); see messages above.")
-
 
 def generate_folder(args, root, scan_root):
     input_folder = root
@@ -680,7 +603,6 @@ def generate_folder(args, root, scan_root):
     print("=" * 70)
     if not input_folder.exists():
         raise FileNotFoundError(f"Input folder not found:\n{input_folder}")
-
     # Every DCL folder is an independent report with its own header.
     product_designation = prompt_required("Product designation: ")
     equipment_id = prompt_required("Measurement equipment ID: ")
@@ -690,7 +612,6 @@ def generate_folder(args, root, scan_root):
             (output_cpk_file.exists() and base_cpk_file.exists()
              and output_cpk_file.samefile(base_cpk_file))):
         raise ValueError("Selected template is also the output filename; choose a different product name or template.")
-
     config_path = args.tolerance_config
     if config_path is None and not (root / "tolerance_config.json").exists():
         scan_config = scan_root / "tolerance_config.json"
@@ -704,14 +625,12 @@ def generate_folder(args, root, scan_root):
     if output_cpk_file.exists():
         print(f"NOTICE: an existing {output_cpk_file.name} will be replaced only on successful workbook save. "
               "If this run fails, do not use the older report as current.")
-
     for name, path in (
         ("ROOT", root), ("INPUT_FOLDER", input_folder),
         ("MERGED_FILE", merged_file), ("LIMITS_FILE", limits_file),
         ("BASE_CPK_FILE", base_cpk_file), ("OUTPUT_CPK_FILE", output_cpk_file)
     ):
         log(f"{name:16} = {path}")
-
     dcl_files = sorted((f for f in input_folder.iterdir()
                         if f.is_file() and f.suffix.lower() == ".dcl"),
                        key=lambda f: (f.name.casefold(), f.name))
@@ -719,7 +638,6 @@ def generate_folder(args, root, scan_root):
     print(f"DCL files found directly in folder: {amount_of_dcl}")
     if not dcl_files:
         raise ValueError(f"No DCL files found directly in {input_folder}")
-
     # Validate file structure first; only aligned samples are eligible for review.
     reference_file = dcl_files[0]
     reference = read_dcl(reference_file)
@@ -787,7 +705,6 @@ def generate_folder(args, root, scan_root):
                          "mismatch_count", "first_mismatch_record",
                          "expected_signature", "actual_signature", "reason"])
         writer.writerows(audit)
-
     rejected_count = len(dcl_files) - len(accepted_files)
     dcl_files = accepted_files
     amount_of_dcl = len(dcl_files)
@@ -801,7 +718,6 @@ def generate_folder(args, root, scan_root):
         print("WARNING: only one matching DCL; capability indices are undefined.")
     elif amount_of_dcl < 30:
         print("WARNING: fewer than 30 matching DCLs; capability estimates may be unstable.")
-
     # One input DCL record = one output characteristic.
     # Coordinate preprocessing is deliberately external. Unprocessed pairs
     # remain literal text (as before), not partially parsed numeric values.
@@ -839,7 +755,6 @@ def generate_folder(args, root, scan_root):
             coordinate_rows.add(idx)
         if RAW_COORDINATE_PATTERN.search(what) and any("_" in v for v in values):
             unsplit += 1
-
     merged_data = [
         [None] * len(row) if i in skipped_rows
         else list(row) if (mismatch_choices.get(i+1) == "include"
@@ -855,13 +770,11 @@ def generate_folder(args, root, scan_root):
     print(f"Pre-split coordinate rows: {len(coordinate_rows)}")
     print(f"Non-measurement process rows (blank limits): {len(process_rows)}")
     print(f"Categorical rows (blank numeric limits): {len(categorical_rows)}")
-
     print(f"Characteristics : {len(limits_data)}")
     print(f"Merged rows     : {len(merged_data)}")
     print(f"Absolute limits : {modes['absolute']}")
     print(f"Percent limits  : {modes['percent']}")
     print(f"No numeric spec : {modes['none']}")
-
     # Do not infer replacement tolerances or discard the measurements.
     # Equal numeric limits are retained, flagged, and excluded from
     # capability calculations. Other review reasons remain fatal unless
@@ -900,7 +813,6 @@ def generate_folder(args, root, scan_root):
     last_row = start_row + len(limits_data) - 1
     last_col_no = 16 + amount_of_dcl
     last_col = get_column_letter(last_col_no)
-
     if len(limits_data) > MAX_CHARACTERISTICS or amount_of_dcl > MAX_SAMPLES:
         wb.close()
         raise ValueError(f"Template supports at most {MAX_CHARACTERISTICS} characteristics "
@@ -918,7 +830,6 @@ def generate_folder(args, root, scan_root):
         for cell in row:
             if cell.column != 16 and cell.value is not None:
                 cell.value = None
-
     incomplete_rows = {i for i, row in enumerate(merged_data)
                        if any(not isinstance(value, (int, float)) for value in row)}
     with (root / "cpk_characteristic_audit.csv").open("w", encoding="utf-8-sig", newline="") as fout:
@@ -964,7 +875,6 @@ def generate_folder(args, root, scan_root):
         else:
             write_formulas(ws, r, last_col,
                            suppress_capability=(r - start_row in zero_width_rows | incomplete_rows))
-
     # Guard unused analysis rows without changing the sheet layout.
     # Do not calculate capability for rows with no test name.
     for r in range(last_row + 1, max_row + 1):
@@ -972,7 +882,6 @@ def generate_folder(args, root, scan_root):
         # Clear these as well as input values; preserve the template's styles.
         for c in range(1, 13):
             ws.cell(r, c).value = None
-
     # Keep existing semicolon-separated intermediate file structure.
     # Raw tolerances stay in columns 3/4; missing calculated specs
     # are blank. Preserve full numeric precision, not six-place rounding.
@@ -983,7 +892,6 @@ def generate_folder(args, root, scan_root):
     with merged_file.open("w", encoding="utf-8", newline="") as fout:
         writer = csv.writer(fout, delimiter=";", lineterminator="\n")
         writer.writerows(merged_raw)
-
     configure_report(wb, ws, limits_data, merged_data,
                      coordinate_rows | process_rows | categorical_rows | skipped_rows | incomplete_rows, last_row)
     # Do not destroy an existing report if saving the new workbook fails.
@@ -1021,8 +929,6 @@ def generate_folder(args, root, scan_root):
         writer.writerows((get_column_letter(i), path.name) for i, path in enumerate(dcl_files, 17))
     print(f"Measurement cells written: {len(limits_data) * amount_of_dcl}")
     print("Done.")
-
-
 # ==========================================================
 # ENTRY POINT
 # ==========================================================
@@ -1051,7 +957,6 @@ def cli():
             except (EOFError, KeyboardInterrupt, OSError):
                 pass
     return exit_code
-
 
 if __name__ == "__main__":
     sys.exit(cli())

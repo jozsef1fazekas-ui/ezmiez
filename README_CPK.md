@@ -4,94 +4,89 @@
 
 ## 1. Mit vizsgálunk?
 
-A folyamatképesség azt mutatja meg, hogy a gyártás során mért értékek mennyire férnek bele az előírt tűrésbe. Két dolog számít: hol van a mérések átlaga a tűréshatárokhoz képest, és mekkora a szórás. Ehhez olyan darabokat kell mérni, amelyek jól jellemzik a gyártást.
-
-A program a teljes minta szórásával számol. Ezért a riportban Cp és Cpk néven szereplő mutatók a számítás módja alapján Pp és Ppk jellegűek. A klasszikus Cp és Cpk számításához a folyamaton belüli szórást kell megfelelően becsülni.
+A folyamatképesség értékeléséhez a mérések középértékét és szóródását viszonyítjuk a termékre előírt specifikációhoz. A riport teljes mintából becsült szórást használ, ezért a Cp/Cpk megnevezésű eredmények statisztikai értelemben Pp/Ppk jellegűek. A klasszikus Cp/Cpk értékeléshez a folyamaton belüli szórás megfelelő becslése szükséges.
 
 > [!IMPORTANT]
-> A Cpk- és az R&R-méréseket külön mappában tárold. Ugyanannak a darabnak az ismételt mérése elsősorban a mérőrendszer ingadozását mutatja. Ha a darabok közötti különbség kimarad, túl kedvező Cpk-értéket kaphatsz. A program nem ellenőrzi, hogy különálló darabokat mértél-e, hogy megfelelő-e a mintavétel, vagy hogy stabil-e a gyártás.
+> A Cpk bemenete a gyártást reprezentáló, különálló darabok mérési eredménye legyen. Az R&R ismételt méréseit külön mappában kell tartani. A mintavétel megfelelőségét, a folyamat stabilitását és az eredmények termékjóváhagyásra való alkalmasságát a felhasználónak kell ellenőriznie.
 
 ## 2. Indítás és sablonválasztás
 
-A programhoz Python 3.9 vagy újabb verzió és az `openpyxl` csomag szükséges. A `cpkmain.py` mellett legyen elérhető a `tolerance_policy.py` modul. A program a már rendelkezésre álló `.xlsx` sablonokat használja; nem kell kézzel bővítened őket. A telepítésről és a sablonok előkészítéséről a [főoldalon](README.md) és az [Excel-sablonok útmutatójában](README_TEMPLATES.md) olvashatsz.
-
-| Sablonfájl | Nyelv | Mit mutat a grafikon? |
-| --- | --- | --- |
-| `base_Cpk_6sigma_EN.xlsx` | Angol | A mért átlag körüli ±3 szórásnyi sávot. |
-| `base_Cpk_configurable_target_EN.xlsx` | Angol | A beállított Cpk-célértékhez tartozó célsávot. |
-| `base_Cpk_configurable_target_HU.xlsx` | Magyar | A beállított Cpk-célértékhez tartozó célsávot. |
-
-A három sablon ugyanúgy számolja a képességmutatókat. A különbség a grafikon határvonalaiban, az értékelési küszöb beállításában és a feliratok nyelvében van.
-
-Sablonválasztó menüvel, illetve közvetlenül megadott sablonnal:
+A Cpk generátorhoz Python és `openpyxl` szükséges; a `tolerance_policy.py` legyen a generátor mellett. A teljes eszközkészlethez Python 3.10 vagy újabb ajánlott.
 
 ```powershell
+python -m pip install openpyxl
 python .\cpkmain.py --root "C:\Measurements\CPK"
-python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_configurable_target_HU.xlsx
-python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_configurable_target_EN.xlsx
+```
+
+| Excel-alapsablon | Nyelv | Grafikon sávja | Cpk-értékelés küszöbe |
+| --- | --- | --- | --- |
+| `base_Cpk_6sigma_EN.xlsx` | EN | Átlag ± 3s | 1,67 |
+| `base_Cpk_configurable_target_EN.xlsx` | EN | Célértékből számított sáv | `Characteristic chart!B8` |
+| `base_Cpk_configurable_target_HU.xlsx` | HU | Célértékből számított sáv | `Characteristic chart!B8` |
+
+A képességmutatók képletei azonos elven működnek. A sablonválasztás a grafikon sávját, a megjelenítési küszöböt és a nyelvet határozza meg.
+
+### Futtatás
+
+```powershell
 python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_6sigma_EN.xlsx
+python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_configurable_target_EN.xlsx
+python .\cpkmain.py --root "C:\Measurements\CPK" --template .\templates\base_Cpk_configurable_target_HU.xlsx
 ```
 
-A program a `--root` kapcsolóval megadott mappában és az összes almappájában keres. Ha nem adsz meg mappát, a program vagy az EXE saját mappájából indul. Minden olyan mappához külön riport készül, amely közvetlenül DCL-fájlokat tartalmaz. Nincs külön `--recursive` vagy `--check` kapcsoló a Cpk-riport készítéséhez. Az archív DCL-másolatokat, az R&R-méréseket és a tesztadatokat tartsd a keresett mappán kívül.
+A `--root` és az alatta található mappák bejárása automatikus. Egy közvetlenül DCL-fájlokat tartalmazó mappa egy önálló vizsgálat. Ne legyenek a keresési fában archívumok, ismételt R&R adatok vagy elkülönített tesztadatok. Külön `--recursive` és `--check` generátor-kapcsoló nincs.
 
-| Korlát | Érték |
-| --- | ---: |
-| Elfogadott DCL-fájlok száma mappánként | 200 |
-| Jellemzők száma DCL-fájlonként | 1000 |
-| Elkészült riport | `Cpk_<termék>.xlsx` mappánként |
-
-Egyetlen mérésből nem számítható mintaszórás és képességmutató. A program 2–29 elfogadott minta esetén figyelmeztet. A szükséges mintaszámot azonban a jóváhagyott vizsgálati terv alapján határozd meg. A program nem bontja automatikusan kisebb csoportokra a mintákat. A sablon eredetileg 996 jellemzőhöz tartalmaz előkészített sorokat (5–1000. sor). A frissített generátor ezt a betöltött munkafüzetben 1000 jellemzőre (az 1004. sorig) bővíti: átveszi a sorok formázását, kiterjeszti az ismert feltételes formázási tartományokat és a grafikonválasztót. A forrásként használt sablonfájl nem változik.
-
-A program minden feldolgozott mappánál bekéri a termék megnevezését és a mérőeszköz azonosítóját. Ezek a riport C2 és C3 cellájába kerülnek, a futtatás dátuma pedig az I3 cellába.
-
-### Kapcsolók
-
-| Kapcsoló | Mire való? |
+| Kapacitás | Érték |
 | --- | --- |
-| `--root PATH` | Megadja, melyik mappából induljon a keresés. |
-| `--template PATH` | Megadja az XLSX-sablon útvonalát vagy a három támogatott fájl egyikének nevét; kimarad a választómenü. |
-| `--template-dir PATH` | Másik sablonmappát ad meg a NAS helyett. |
-| `--tolerance-config PATH` | Megadja a közös tűrésbeállításokat tartalmazó JSON-fájlt. |
-| `--strict-limits` | Megállítja az adott mappa riportkészítését, ha a közös tűréspolitika felülvizsgálatra jelöl egy megmaradt specifikációt (például nulla szélességű tűrés). |
-| `--accept-inferred` | Megmaradt kompatibilitási kapcsoló. A nulla szélességű tűrés megtartásához már nem szükséges; nem javítja az eltérő vagy hibás határokat. |
-| `--characteristic-mismatch ask` | Eltérő vagy hibás jellemzőadatoknál kérdez (alapértelmezés). |
-| `--characteristic-mismatch include` | Az érintett jellemzőt kérdés nélkül csak nyers szöveges adatként tartja meg. |
-| `--characteristic-mismatch skip` | Az érintett jellemzőt kérdés nélkül kihagyja. |
-| `--ignore-gravir-identifier` | A felismert GRAVIR-azonosítókat numerikus elemzés nélkül tartja meg; `ask` módban az ilyen azonosítók eltéréseit automatikusan elfogadja. |
-| `--quiet` | Nem jeleníti meg a hibakereséshez használt üzeneteket. |
-| `--no-pause` | Kilépéskor nem vár billentyűnyomásra. |
-| `--help` | Megjeleníti a súgót. |
+| Jellemzők száma | Legfeljebb 1000 |
+| Elfogadott minták száma | Legfeljebb 200 mappánként |
+| Jellemzők helye | 5–1004. sor |
+| Minták helye | Q:HH oszlop |
+| Riport neve | `Cpk_<termék>.xlsx` |
 
-A `--strict-limits` és a `--accept-inferred` nem használható együtt.
+Egyetlen minta esetén a mintaszórás nem számítható. A generátor 2–29 elfogadott minta esetén is figyelmeztet; a szükséges mintaszámot a vizsgálati terv rögzítse. A minták automatikus csoportosítása nem történik meg.
 
-### Hol keresi a program a sablont?
+A generátor szükség esetén a 1001–1004. sorok normál cellastílusait a sablon utolsó előkészített sorából veszi át, a képleteket és a jellemzőválasztót a riporthoz igazítja. **A feltételes formázást nem hozza létre, nem törli, nem módosítja és nem méretezi át.** Az új Excel-alapsablonokban a szükséges feltételes formázási tartományok eleve az 1004. sorig tartanak. A forrásként kiválasztott sablon változatlan marad.
 
-Ha nem adsz meg `--template` kapcsolót, a program futtatásonként egyszer megjeleníti a következő választómenüt:
+Minden vizsgálathoz meg kell adni a termék megnevezését és a mérőeszköz azonosítóját. Ezek a C2 és C3 cellába, a futtatás napja az I3 cellába kerül.
 
-```text
-SELECT CPK TEMPLATE
-1. base_Cpk_6sigma_EN.xlsx
-2. base_Cpk_configurable_target_EN.xlsx
-3. base_Cpk_configurable_target_HU.xlsx
-Select template number (Q = cancel):
-```
+### Parancssori kapcsolók
 
-A menüben a fájlok tényleges elérési útja is látszik. Ha egy fájl nem található, a program `NOT FOUND` jelzést ad. A választott sablont használja a futtatás során az összes feldolgozott DCL-mappához. `Q` választásával megszakíthatod a futtatást riportkészítés nélkül.
+| Kapcsoló | Funkció |
+| --- | --- |
+| `--root PATH` | A DCL-keresés kezdőmappája; alapból a script/EXE mappája. |
+| `--template PATH` | A sablon közvetlen kiválasztása fájlúttal vagy támogatott fájlnévvel. |
+| `--template-dir PATH` | A hálózati sablonmappa helyett használható könyvtár. |
+| `--tolerance-config PATH` | A tűrésértelmezési JSON megadása. |
+| `--strict-limits` | Leállítja a riportkészítést, ha a megtartott specifikáció felülvizsgálatra szorul. |
+| `--accept-inferred` | Korábbi verziókkal való kompatibilitás; a nulla szélességű tűrések megtartásához nem szükséges. |
+| `--characteristic-mismatch ask` | Eltérés esetén döntést kér (alapértelmezett). |
+| `--characteristic-mismatch include` | Az érintett jellemző megtartása nyers szövegként, képességszámítás nélkül. |
+| `--characteristic-mismatch skip` | Az érintett jellemző kihagyása. |
+| `--ignore-gravir-identifier` | A felismert GRAVIR-azonosítók eltéréseinek kezelése numerikus értékelés nélkül. |
+| `--quiet` | Hibakeresési üzenetek elrejtése. |
+| `--no-pause` | Kilépéskor nem kér billentyűnyomást. |
+| `--help` | Parancssori súgó. |
 
-A közös sablonmappa:
+A `--strict-limits` és a `--accept-inferred` egymást kizáró lehetőségek.
+
+### Sablonkeresés
+
+A program először a közös sablonkönyvtárban (vagy a `--template-dir` helyen), majd a script/EXE mappájában, végül annak `templates/` almappájában keres. Egy létező, közvetlenül megadott `--template` útvonal elsőbbséget élvez.
 
 ```text
 \\nas1\minbizt4\!Felhasználók\Fazekas\cpk&randr\to_be_used\current___dynamic
 ```
 
-Mindhárom fájlnévhez ugyanaz a keresési sorrend: a közös NAS-mappa (vagy a `--template-dir` mappa), a program/EXE saját mappája, végül annak `templates/` almappája. Ha megadott útvonalon létező XLSX-fájlt adsz át a `--template` kapcsolóval, az elsőbbséget élvez. Ha csak a támogatott fájlnevet adod meg, a program a fenti sorrendben keresi.
+Sablon megadása nélkül a futtatás kezdetén megjelenik a három támogatott fájlnév és az elérési helyük. A `NOT FOUND` fájl nem választható; `Q` megszakítja a futtatást. A kiválasztott sablon az összes vizsgálati mappára vonatkozik. A közvetlen sablonválasztás nem kapcsolja ki a termékadatok és az eltérések bekérését.
 
 ```powershell
 python .\cpkmain.py --root "C:\Measurements\CPK" --template-dir "C:\Templates"
 python .\cpkmain.py --root "C:\Measurements\CPK" --template base_Cpk_configurable_target_HU.xlsx
 ```
 
-A `--root` a mérési adatok helye, a `--template-dir` a sablonoké. A két mappa nem feltétlenül azonos. A `--template` csak a sablonválasztást kapcsolja ki; a termékadatokat és az esetleges eltéréseket a program továbbra is bekéri.
+> [!IMPORTANT]
+> A frissített `cpkmain.py` mellé mindhárom frissített Cpk-sablont telepítsd. Ha a hálózati mappában régi sablon marad, az elsőbbséget élvezhet a helyi új példánnyal szemben. A generátor nem egészíti ki a hiányzó Excel-színezési szabályokat.
 
 ### EXE készítése Windows alatt
 
@@ -102,37 +97,35 @@ Copy-Item .\tolerance_config.json .\dist\tolerance_config.json
 .\dist\cpk_gecc.exe --root "C:\Measurements\CPK" --template .\templates\base_Cpk_6sigma_EN.xlsx
 ```
 
-A JSON-fájl és az Excel-sablon az EXE mellett külön fájlként használható; nem kerülnek automatikusan az EXE-be. A `tolerance_policy.py` modult az EXE tartalmazza. A kilépési kód 0 sikeres futtatáskor vagy szabályos felhasználói megszakításkor, 1 feldolgozási hiba esetén, 2 hibás parancssori beállításnál. Megszakításkor a 0 kód önmagában nem jelenti azt, hogy elkészült az összes riport. Frissítés után az EXE-t újra kell készíteni.
+A Python-modul beépülhet az EXE-be, a JSON és az XLSX külön telepítendő. Forráskód-frissítés után építsd újra az EXE-t. A 0 kilépési kód sikeres vagy szabályosan megszakított futtatást, az 1 feldolgozási hibát, a 2 hibás parancssori beállítást jelez; az elkészült riportokat a konzol összegzésével együtt ellenőrizd.
 
 ## 3. A DCL-fájlok előkészítése
 
-Ha már megfelelő DCL-fájlokkal rendelkezel, nincs szükség Excel-konverzióra.
+Megfelelő DCL-bemenetnél ez a lépés kihagyható. Az átalakítás előtt archiváld az eredeti exportot.
 
 ### Tracey XLSX → DCL
 
-A [dcl_from_traceymain.py](dcl_from_traceymain.py) a Tracey-export A:H oszlopát olvassa: `SORSZAM`, `DATUM`, `FOLYAMATSZAM`, `ALLOMASNEV`, `MI`, `MENNYI`, `ALSO`, `FELSO`. Minden nem üres munkalaphoz külön almappát készít. A mérési futásokat azonosító, dátum és folyamatszám szerint választja szét. A DCL-fájlnévben szerepel a sorozatszám és a mérés időpontja. A fejlécben lehetnek helykitöltő adatok, ezért az eredeti Excel-exportot is őrizd meg.
+A [dcl_from_traceymain.py](dcl_from_traceymain.py) a függőleges Tracey-exportot alakítja át. Az A:H mezők: `SORSZAM`, `DATUM`, `FOLYAMATSZAM`, `ALLOMASNEV`, `MI`, `MENNYI`, `ALSO`, `FELSO`. A `--check` csak az előzetes ellenőrzésre szolgál.
 
 ```powershell
 python .\dcl_from_traceymain.py --input "C:\Measurements\trace_src.xlsx" --output "C:\Measurements\CPK" --check --no-pause
 python .\dcl_from_traceymain.py --input "C:\Measurements\trace_src.xlsx" --output "C:\Measurements\CPK" --no-pause
 ```
 
-Az első parancs csak ellenőrzi a bemenetet, a második létrehozza a DCL-fájlokat. `--input` nélkül a `--root` mappában keresi a legutóbb módosított, nevében `src` szöveget tartalmazó XLSX-fájlt. Az alapértelmezett célmappa `dcl__output`. A `--target` alapértéke 50: ez a várt fájlok száma, nem hiányzó adatok pótlására szolgál. Az újbóli exportálás felülírhatja az azonos nyers DCL-fájlokat. A konverter nem számolja ki a tűréshatárokat, nem bontja szét az optikai koordinátákat, és nem fogadja el a megjelölt szintetikus fájlokat vagy auditlapot tartalmazó bemeneteket.
+`--input` nélkül a `--root` alatt keresett `src` jelölésű exportból indul. Az alapértelmezett cél `dcl__output`; az 50-es `--target` elvárt darabszám, nem adatpótlási beállítás. A konverter a mérési futásokat különíti el, nem értelmezi a tűréspolitikát és nem bontja az összetett koordinátákat. Az új export felülírhatja az azonos nevű korábbi DCL-t.
 
 ### Wide / HVCH XLSX → DCL
 
-A `dcl_gen_from_wide(hvch_type).py` ([wide konverter útmutatója](README_WIDE_EXPORT.md)) olyan Excel-exportot olvas, amelyben egy sor egy mérési futás, a jellemzők pedig MIN / mért érték / MAX oszlophármasban szerepelnek. A B oszlop a sorozatszám, az E oszlop a mérési időpont. A forrás és a cél útvonalát a program elején kell beállítani; itt nincs Tracey-féle `src` keresés. A DCL `nom_nom` jelölése abszolút tűréshatárokat jelez, ha más beállítás ezt nem írja felül.
+A [dcl_gen_from_wide(hvch_type).py](dcl_gen_from_wide%28hvch_type%29.py) esetén egy sor egy mérési futás; a mérési oszlopok MIN / érték / MAX hármasokat alkotnak. B: sorozatszám, E: időpont. A `SOURCE_EXCEL` és `OUTPUT_DIR` változókat a scriptben kell megadni. Részletek: [README_WIDE_EXPORT.md](README_WIDE_EXPORT.md). A `nom_nom` jelölés az alapértelmezett közös politika szerint abszolút határokat jelent.
 
-Cpk-hoz csak a gyártást jól jellemző, különálló darabok adatait használd. Az R&R újraméréseit és az `extra/` mappában félretett fájlokat ne tedd a Cpk keresési mappájába.
-
-### Kísérőadatok javítása, ha szükséges
+### DCL kísérőadatok egységesítése
 
 ```powershell
 python .\batch_mod_dcls.py --root "C:\Measurements\CPK" --replace "REGI_NEV" "UJ_NEV" --check --no-pause
 python .\batch_mod_dcls.py --root "C:\Measurements\CPK" --replace "REGI_NEV" "UJ_NEV" --no-pause
 ```
 
-A csere az almappákra is kiterjed, és több `--replace` is megadható. Az első CSV-rekord védett; alapból a mezők száma, a mérési érték és a státusz sem változhat. Írás előtt a program megerősítést kér, és `.dcl.bak` biztonsági másolatot készít, meglévő mentés felülírása nélkül. Ha a futtatás közben hiba történik, a már elvégzett cseréket nem feltétlenül vonja vissza. A `--allow-measurement-edits` csak engedélyezett formátumátalakításhoz használható, nem a mért eredmények utólagos javításához.
+Először mindig ellenőrző futtatást végezz. A tényleges módosítás megerősítést és `.dcl.bak` mentést használ; meglévő mentést nem ír felül. A mérést és a státuszt az alapmód védi. A `--allow-measurement-edits` kizárólag engedélyezett formátumkonverzióhoz való, nem a mért eredmények utólagos javításához.
 
 ### Optikai koordináták szétválasztása
 
@@ -141,218 +134,162 @@ python .\dcl_checker_chromamain.py --root "C:\Measurements\CPK" --check --no-pau
 python .\dcl_checker_chromamain.py --root "C:\Measurements\CPK" --apply --backup --no-pause
 ```
 
-Az ismert `CIEX`, `CHROMACITY` és `CHROMATICITY` végű jellemzők koordinátapárjaiból külön `_X` és `_Y` rekord készül. A pontosság és az eredeti státusz megmarad. A program egységesíti a felismert optikai hiányjelzőket, de nem töröl valódi tűréshatárt. Ismeretlen vagy idézőjeles összetett rekordot nem ír át bizonytalan módon. A CIE xy tartományon kívüli érték csak figyelmeztetést eredményez, nem automatikus korrekciót. A `--root` fájl vagy mappa is lehet. Mivel az átalakítás az eredeti fájlban történik, használd a `--backup` kapcsolót.
-
-A `dcl_audit.csv` és a `dcl_chroma_summary.csv` fájlban ellenőrizheted az eredményt. A Cpk-riport készítője önmagában nem választja szét az X/Y adatokat.
+Az ismert `CIEX`, `CHROMACITY`, `CHROMATICITY` végű koordinátapárokat `_X` és `_Y` jellemzőkre lehet szétválasztani. A CIE xy tartományon kívüli érték figyelmeztetés, nem automatikusan javítandó adat. Ellenőrizd a `dcl_audit.csv` és a `dcl_chroma_summary.csv` állományokat. A generátor önállóan nem választja szét a koordinátapárokat; a sorszámhoz kötött tűrésfelülírásokat az átalakítás után vizsgáld felül.
 
 ## 4. Hogyan kerülnek az adatok az Excelbe?
 
-A DCL fejlécét hatmezős rekordok követik: státusz, tesztnév, mért érték, névleges érték, eredeti alsó és felső határ. A program fájlnév szerint rendez, és az első DCL-t használja összehasonlítási alapnak. Az azonos nevű, de külön sorban szereplő jellemzők külön maradnak.
+A DCL egy fejlécből és hatmezős CSV-rekordokból áll: státusz, tesztnév, mért érték, névleges érték, nyers alsó és felső határ. Fájlnév szerinti rendezés után az első DCL a szerkezeti referencia. Az egyes rekordpozíciók külön jellemzők akkor is, ha a nevük azonos.
 
 ### 4.1. Szerkezeti ellenőrzés
 
-A DCL-ekben a jellemzők száma, neve és sorrendje egyezzen. Ha a fájl szerkezete eltér, a program az egész érintett DCL-t kihagyja; nem próbálja átrendezni a rekordokat. Hibás rekord vagy az elemzésben megtartott jellemzők eltérő mértékegysége az adott mappa feldolgozását megállíthatja. Automatikus mértékegység-átváltás nincs.
+A rekordszámnak, jellemzőnévnek és sorrendnek egyeznie kell. A szerkezetileg eltérő fájl kimarad; nincs automatikus átrendezés. Hibás CSV-rekord vagy az elemzésben megtartott adatok ütköző mértékegysége feldolgozási hibát okozhat. Mértékegység-konverzió nincs. A valódi, tűrésen kívüli mérést a `FAIL` státusz miatt nem szabad kizárni.
 
-### 4.2. Eltérő névleges érték, LSL vagy USL
+### 4.2. Eltérések jellemzőnkénti kezelése
 
-Ha a jellemzők neve és helye egyezik, de a névleges érték vagy a nyers alsó/felső határ különbözik, már nem kell emiatt az egész DCL-fájlt elutasítani. A program jellemzőnként egyszer kér döntést. Akkor is kérdez, ha az egyébként egyező jellemző specifikációjának kiszámítása `ValueError` hibát ad (például a számított LSL nagyobb az USL-nél).
+A megfelelő szerkezetű DCL-ek névleges és határértékeinek eltérése, illetve hibás specifikációja felülvizsgálatot indíthat.
 
-Példa eltérő határokra, szemléltető adatokkal:
-
-```text
-[REVIEW] Characteristic #124: R15
-  Inconsistent raw LSL/USL between DCLs
-  Reference (001.dcl): nominal='100', LSL='5', USL='5'
-  Example   (011.dcl): nominal='100', LSL='10', USL='10'
-  Continue? [Y/I] Include raw only / [S] Skip characteristic / [N] Stop run (Enter = Skip):
-```
-
-| Válasz | Eredmény |
+| Konzolválasz | Hatás |
 | --- | --- |
-| `Y` vagy `I` | Folytatás: a jellemző neve és nyers mérési értékei szövegként megmaradnak a riportban. A számított tűréshatárok és statisztikai eredmények üresek. |
-| `S` vagy Enter | A jellemző kimarad; a helye üres marad, a következő sorok nem tolódnak el. |
-| `N` | A teljes futtatás megszakad. Az aktuális mappa meglévő riportja nem változik. A korábban elkészült riportok megmaradnak. |
+| `Y` / `I` | Megmarad a jellemző és a nyers adat szövegként, számított képesség és numerikus határ nélkül. |
+| `S` / Enter | A jellemző helye üres; a többi rekord nem tolódik el. |
+| `N` | A futtatás megszakad; az aktuális mappa meglévő riportja nem cserélődik le. |
 
-A döntés és az érintett fájlok nyers adatai a `cpk_mismatch_audit.csv` fájlba kerülnek. A `Y`/`I` nem azt jelenti, hogy az első DCL határait a program minden más mérésre is alkalmazza. Különböző specifikációkból nem számol közös Cpk-t.
-
-A `--characteristic-mismatch include` vagy `skip` kapcsolóval az eltérésekről kérdés nélkül dönthetsz. Az alapértelmezett `ask` módban, ha nincs elérhető konzolbemenet, az érintett jellemző kimarad.
+A döntés a `cpk_mismatch_audit.csv` fájlban követhető. A `--characteristic-mismatch include` vagy `skip` előre rögzíti az ilyen döntéseket; `ask` esetén konzolbemenet hiányában a jellemző kimarad. A megtartott nyers szövegre nem alkalmazunk közös képességszámítást.
 
 ### 4.3. GRAVIR és más azonosítók
 
-A `[GRAVIR]` jellemzőnél előfordulhat, hogy a névleges érték termékazonosító, az alsó és felső nyers határ pedig egyaránt `0`. Az azonosító eltérése önmagában nem numerikus mérési eltérés. Alapból ugyanúgy megjelenik az eltérés kezelése, mint bármely más jellemzőnél.
+A `[GRAVIR]` név, alfanumerikus névleges érték és 0/0 nyers határ együtt azonosítójellegű rekordot jelenthet. A `--ignore-gravir-identifier` kapcsolóval az ilyen felismert rekord nem kerül numerikus elemzésbe, és a megfelelő azonosítók eltérése `ask` módban külön kérdés nélkül kezelhető. A többi eltérésnél az általános felülvizsgálati szabályok érvényesek.
 
-```powershell
-python .\cpkmain.py --root "C:\Measurements\CPK" --ignore-gravir-identifier
-```
+### 4.4. A három sablon közös elrendezése
 
-A kapcsoló azokat a pontosan `[GRAVIR]` nevű rekordokat ismeri fel, amelyek névleges értéke betűket és számokat tartalmaz, és mindkét nyers határa `0`. Az ilyen rekordot a program nyers azonosítóként kezeli; `ask` módban a felismert azonosítók egymás közötti eltéréseinél nem kér külön megerősítést. Az egyéb eltérések kezelése változatlan. Az `include`/`skip` módok továbbra is a felülvizsgált eltérésekhez megadott döntést követik. Más nevű, de hasonló azonosító is kezelhető az általános `I`/`S`/`N` választással.
+A riport adatlapja eredetileg `trial5`, amelyet a generátor a termékhez igazított névre nevez át. A másik munkalap `Characteristic chart`.
 
-### A három Cpk-sablon közös felépítése
-
-Érintett sablonok: `base_Cpk_6sigma_EN.xlsx`, `base_Cpk_configurable_target_EN.xlsx`, `base_Cpk_configurable_target_HU.xlsx`.
-
-A három sablon alapelrendezésében két munkalap van: `trial5` és `Characteristic chart`. A riport készítésekor a program a `trial5` helyett a termékhez igazított lapnevet használja.
-
-| Hely a mérési adatlapon | Tartalom |
+| Adatlap | Tartalom |
 | --- | --- |
-| A:L, 5–1004. sor (generált riport) | Jellemző, Cpk, Cp, Cpl, Cpu, átlag, szórás, maximum, minimum, terjedelem, LSL, USL. |
-| M:O, 5–1004. sor (generált riport) | Jellemzőnév és a kiszámított alsó, felső tűréshatár. |
-| P | Elválasztó oszlop. |
-| Q:HH, 5–1004. sor | Legfeljebb 200 minta; egy oszlop egy minta. |
-| M1:N2 | A `CpkSource` tábla (`Product ID`, `Worksheet name`). |
+| A:L, 5–1004 | Jellemző, Cpk, Cp, Cpl, Cpu, átlag, mintaszórás, maximum, minimum, terjedelem, LSL, USL. |
+| M:O, 5–1004 | Jellemző és kiszámított specifikációs határok. |
+| P | Elválasztó. |
+| Q:HH, 5–1004 | Nyers minták, oszloponként egy DCL. |
+| M1:N2 | `CpkSource` Excel-tábla, belső mezőnevek: `Product ID`, `Worksheet name`. |
 
-A `CpkSource` tábla alapján találja meg a program a forráslapot. Az új lapnevet az N2 cellában is frissíti. Ne nevezd át kézzel a lapot úgy, hogy az N2 cella ne a tényleges lapnévre mutasson. A táblanevet és az angol belső oszlopneveket a magyar sablonban is meg kell tartani.
+A `CpkSource` tábla az adatlap azonosítására szolgál. Az N2 értéke az aktuális munkalap neve legyen. A táblanevet és belső mezőneveit ne fordítsd le és ne helyezd át.
 
-| Hely a `Characteristic chart` lapon | Tartalom |
+| `Characteristic chart` | Tartalom |
 | --- | --- |
-| B3 | Jellemzőválasztó: négyjegyű sorszám és jellemzőnév. |
-| B4 | A forráslap neve. |
-| B5, D5, F5, H5 | Cpk, Cp, Cpl, Cpu. |
-| J5, L5 | Numerikus minták száma, tűrésen kívüli értékek száma. |
-| B6, D6, F6, H6, J6, L6 | Átlag, szórás, minimum, maximum, terjedelem, tűrésmező szélessége. |
-| B7, D7 | LSL, USL. |
-| F7, H7 | A választott sablon szerinti alsó és felső sávhatár. |
-| J7, L7 | Átlagos mozgó terjedelem és a sávon kívüli mérések száma. |
-| B8, D8, F8 | Csak a két beállítható célértékű sablonban: cél-Cpk, megengedett szórás és Cpk-értékelés. |
+| B3 | Sorszámozott jellemzőválasztó. |
+| B4 | Forráslap neve. |
+| B5 / D5 / F5 / H5 | Cpk / Cp / Cpl / Cpu. |
+| J5 / L5 | Numerikus minták / specifikáción kívüli mérések száma. |
+| B6 / D6 / F6 / H6 / J6 / L6 | Átlag / szórás / minimum / maximum / terjedelem / tűrésszélesség. |
+| B7 / D7 | Alsó és felső specifikációs határ. |
+| F7 / H7 | Grafikon sávhatárai. |
+| J7 / L7 | Átlagos mozgó terjedelem / sávon kívüli mérések száma. |
+| B8 / D8 / F8 | Konfigurálható sablonokban: cél-Cpk / megengedett szórás / értékelés. |
+| B34:B233 | A kiválasztott jellemző 200 lehetséges mérési helye. |
+| AA5:AA1004 | Sorszámozott segédlista. |
 
-A B3 cellában válaszd ki a jellemzőt. A sorszám miatt az azonos nevű jellemzők is külön kiválaszthatók. A segédlista az AA5:AA1004 tartományig bővül, a 1000. jellemző így elérhető. A kihagyott jellemzők helyén üres listaelem maradhat; a program induláskor lehetőség szerint értékelhető jellemzőt választ. A grafikon a mérési értékeket, az átlagot, az elérhető tűréshatárokat és a sablonhoz tartozó sávot mutatja.
+A négyjegyű sorszám az ismétlődő tesztneveket megkülönbözteti. Az el nem használt vagy kihagyott rekord helye üres lehet. A grafikon a mérési adatokat, az átlagot, a rendelkezésre álló specifikációs határokat és a választott sávot ábrázolja.
 
-A szöveges vagy hiányzó mérés nem válik nullává. A felismert folyamatlépések, szöveges azonosítók és tűréshatár nélküli, szétválasztott koordináták számítása kimaradhat. A generált riport hiányos, nem numerikus, állandó mintasorhoz vagy nulla szélességű tűréshez nem ad képességmutatót. Az átlag és más leíró adatok ettől még elérhetők lehetnek.
-
-A sablon önálló, kézi használatánál a képességképletek a kitöltött cellákat ellenőrzik. A program által készített riport ennél szigorúbb: minden elfogadott mintaoszlopban numerikus értéket vár az adott jellemzőhöz. A kézi riportnál ezért külön ellenőrizd a minták hiánytalanságát.
-
-A valódi, tűrésen kívül eső numerikus gyártási méréseket ne töröld csak azért, mert a státuszuk `FAIL`.
+A generált riport csak hiánytalan numerikus mintasorból, pozitív mintaszórásból és megfelelő specifikációból képez képességmutatót. Nulla szélességű tűrés, szöveges azonosító vagy hiányzó minta nem jelent nulla mért értéket. Leíró statisztikák ettől függetlenül rendelkezésre állhatnak. Kézzel kitöltött sablonnál külön ellenőrizni kell a minták teljességét; a generátor képletei az elfogadott minták tényleges oszloptartományához igazodnak.
 
 ## 5. Mit jelentenek a számított értékek?
 
-A következő képességképletek mindhárom sablonra vonatkoznak:
-
-- `base_Cpk_6sigma_EN.xlsx`
-- `base_Cpk_configurable_target_EN.xlsx`
-- `base_Cpk_configurable_target_HU.xlsx`
-
 ### Átlag és mintaszórás
 
-Ha $n$ mérésünk van, és az egyes mért értékek $x_i$-vel vannak jelölve, akkor az átlag:
-
 $$
-\bar{x}=\frac{1}{n}\sum_{i=1}^{n}x_i
-$$
-
-A mintaszórás:
-
-$$
+\bar{x}=\frac{\sum_{i=1}^{n} x_i}{n},\qquad
 s=\sqrt{\frac{\sum_{i=1}^{n}(x_i-\bar{x})^2}{n-1}}
 $$
 
-Az Excel a `STDEV` függvénnyel a teljes minta szórását számolja. A normális eloszlásnál az átlag körüli $\pm1\sigma$, $\pm2\sigma$ és $\pm3\sigma$ tartományba elméletileg az értékek mintegy 68,27%, 95,45% és 99,73%-a esik. A teljes $6\sigma$ szélesség az átlagtól mindkét irányban $3\sigma$. Ezek elméleti arányok, nem garantált gyártási kihozatali értékek.
+A `STDEV` mintaszórást ad. Normális eloszlás esetén a középérték körüli egy, két, illetve három szórásnyi tartomány elméleti lefedettsége megközelítőleg 68,27%, 95,45%, illetve 99,73%; ez nem automatikusan a termék kihozatala.
 
-### Cp, Cpl, Cpu és Cpk
+| Mutató | Számítás |
+| --- | --- |
+| Cp | $C_p=(USL-LSL)/(6s)$ |
+| Cpl | $C_{pl}=(\bar{x}-LSL)/(3s)$ |
+| Cpu | $C_{pu}=(USL-\bar{x})/(3s)$ |
+| Cpk | $C_{pk}=\min(C_{pl},C_{pu})$ |
 
-| Mutató | Képlet | Mit mutat? |
-| --- | --- | --- |
-| Cp | $C_p=\frac{USL-LSL}{6s}$ | A tűrésmező szélességét a minta szórásához képest. |
-| Cpl | $C_{pl}=\frac{\bar{x}-LSL}{3s}$ | Az átlag helyzetét az alsó tűréshatárhoz képest. |
-| Cpu | $C_{pu}=\frac{USL-\bar{x}}{3s}$ | Az átlag helyzetét a felső tűréshatárhoz képest. |
-| Cpk | $C_{pk}=\min(C_{pl},C_{pu})$ | A kedvezőtlenebb oldali képességmutatót, ha mindkét határ adott. |
+Cp-hez két megfelelően rendezett határ kell. Egyoldali specifikáció esetén a rendelkezésre álló Cpl vagy Cpu a Cpk. A pozitív szórás és a megfelelő határadatok alapfeltételek.
 
-Az LSL az alsó, az USL a felső tűréshatár. Cp csak két megfelelő sorrendű határból számítható. Egyetlen megadott határnál a Cpk az elérhető Cpl vagy Cpu értékével egyezik meg. Ha nincs használható határ vagy pozitív szórás, nem számítható képességmutató. Mivel itt a teljes mintaszórás szerepel, a számítás Pp/Ppk jellegű.
+### Negatív Cpk
 
-### Negatív Cpk – mit jelent?
-
-A három Excel-sablon és a jelenlegi `cpkmain.py` egyaránt megtartja a negatív Cpk-értéket. A riport B5 cellájának képlete:
+A generált B5 képlet megőrzi az előjelet:
 
 ```excel
 =IF(COUNT(D5:E5)=0,"",MIN(D5:E5))
 ```
 
-Ha egyik oldali mutató sem számítható, a cella üres marad. A negatív Cpk azt jelenti, hogy a mérések átlaga valamelyik tűréshatáron kívül van. Nem a szórás negatív. A nullára korlátozás elrejtené, hogy az átlag milyen messze került a határtól.
+Ha a mérések átlaga kívül esik a specifikáción, az érintett oldali index negatív. Például LSL=90, USL=110 és s=1 esetén 100-as átlaghoz 3,333; 110-es átlaghoz 0; 112-es átlaghoz −0,667 Cpk tartozik. A negatív értéket nem szabad nullára cserélni.
 
-Példa: $LSL=90$, $USL=110$, $s=1$.
+### Fix 6σ grafikon
 
-| Átlag | Cpk | Az átlag helyzete |
-| ---: | ---: | --- |
-| 100 | 3,333 | A két határ között. |
-| 110 | 0 | A felső határon. |
-| 112 | −0,667 | A felső határon kívül. |
-| 115 | −1,667 | Még távolabb a felső határtól. |
-
-A korábbi, nullára korlátozott számítást ismertető szöveg már nem felel meg a jelenlegi kódnak. Régebbi sablonban még előfordulhat ilyen felirat. Az elkészült riport B oszlopában a frissített generátor a fenti, előjeles képletet írja be; az auditprogram is előjeles minimumot számol.
-
-### 6σ grafikon – a mért szórás alapján
-
-**Sablon:** `base_Cpk_6sigma_EN.xlsx`
-
-A grafikon a tényleges mért átlag és mintaszórás alapján rajzolja meg az alsó és felső sávhatárt:
+`base_Cpk_6sigma_EN.xlsx`: a F7/H7 cellákból származó sáv az aktuális mintaszórás alapján épül fel.
 
 $$
 LCL=\bar{x}-3s,\qquad UCL=\bar{x}+3s
 $$
 
-A határokat a `Characteristic chart!F7` és `H7` cella számolja. A Cpk színezésének rögzített küszöbe 1,67. Ez a küszöb nem módosítja a grafikon sávját. A sablon LCL és UCL néven jelöli a sávot, de az a teljes mintaszórásból készül; nem helyettesít egy megfelelően felépített SPC-szabályozókártyát. A hiányzó tűréshatár nem jelenik meg a grafikonon.
+Az 1,67-es megjelenítési küszöb ettől független. A teljes mintaszórásból képzett sáv nem helyettesít egy megfelelően felépített SPC-szabályozókártyát.
 
-### Beállítható cél-Cpk – a kívánt képesség alapján
+### Beállítható cél-Cpk
 
-**Sablonok:** `base_Cpk_configurable_target_EN.xlsx` és `base_Cpk_configurable_target_HU.xlsx`.
-
-A `Characteristic chart!B8` cellában állítható be a pozitív cél-Cpk, alapértéke 1,67. Jelölje ezt $T$. Ha mindkét tűréshatár ismert, az átlag távolsága a közelebbi határtól:
+`base_Cpk_configurable_target_EN.xlsx` és `base_Cpk_configurable_target_HU.xlsx`: a pozitív célértéket a `Characteristic chart!B8` cellában állítsd be (alapérték 1,67). Legyen a cél $T$, a középérték távolsága a közelebbi specifikációs határtól pedig $d$:
 
 $$
-d=\min(\bar{x}-LSL,USL-\bar{x})
+d=\min(\bar{x}-LSL,USL-\bar{x}),\qquad s_{max}=\frac{d}{3T}
 $$
 
-Egyoldali tűrésnél csak a megadott határtól mért távolságot használjuk. Ha $d>0$, az adott célértékhez megengedett legnagyobb szórás (D8):
+Egyoldali határnál a megfelelő egyetlen távolságot használjuk. Ha $d>0$ és $T>0$, a célsáv két széle:
 
 $$
-s_{\max}=\frac{d}{3T}
+\bar{x}-\frac{d}{T},\qquad \bar{x}+\frac{d}{T}
 $$
 
-A grafikon célsávja (F7 és H7):
-
-$$
-\bar{x}-\frac{d}{T}\qquad\text{és}\qquad\bar{x}+\frac{d}{T}
-$$
-
-Ha nincs tűréshatár, az átlag a határon vagy azon kívül van, illetve a célérték nem pozitív szám, a célsáv üres marad. Az F8 cella a tényleges Cpk-t hasonlítja össze a céllal. Angolul `PASS` / `FAIL`, magyarul `MEGFELEL` / `NEM FELEL MEG` jelenik meg, ha az értékelés számítható.
-
-A célérték módosítása a célsávot, az értékelést és a Cpk színezésének küszöbét változtatja meg. A mérésekből számított Cp és Cpk nem változik. A célsáv nem SPC-szabályozási határ és nem terméktűrés; a célsávon kívüli érték még lehet tűrésen belül.
+A D8 a megengedett szórást, a F8 az értékelést adja (`PASS` / `FAIL`, illetve `MEGFELEL` / `NEM FELEL MEG`). Nem használható határ, érvénytelen cél vagy a határon/kívül lévő átlag esetén a célsáv nem számítható. A B8 módosítása megváltoztatja a célhoz kötött megjelenítést, de nem módosítja az eredeti méréseket, a specifikációt és a számított Cpk-t. A célsávon kívüli mérés nem feltétlenül tűrésen kívüli.
 
 ### Minőségi tartalék (CQ)
 
-A $3s$ sáv és a tűréshatár között fennmaradó távolság:
-
 $$
-CQ_U=USL-\bar{x}-3s
+CQ_U=USL-\bar{x}-3s,\quad CQ_L=\bar{x}-3s-LSL,\quad CQ=\min(CQ_U,CQ_L)
 $$
 
-$$
-CQ_L=\bar{x}-3s-LSL
-$$
+A CQ itt szemléltető fogalom, nem önálló riportoszlop. A kedvező képességérték nem bizonyítja önmagában a folyamat szabályozottságát.
 
-$$
-CQ=\min(CQ_U,CQ_L)
-$$
+### Feltételes formázás – kizárólag az Excelben
 
-Ezek magyarázó mutatók, nem külön oszlopok a három Cpk-sablonban. A magas Cpk önmagában nem igazolja a folyamat stabilitását.
+A három új Cpk-alapsablon tartalmazza a megjelenítés szabályait, képleteit, alkalmazási tartományait, színeit és prioritásait. A `cpkmain.py` feladata az adatok, a statisztikai képletek, a grafikonválasztó és a nyomtatási elrendezés kezelése. Nem módosít feltételes formázást; az audit sem a cellaszínek alapján dönt.
 
-### Színezés a riportban
+| Munkalap | Excelben előre megadott tartomány | Funkció |
+| --- | --- | --- |
+| Adatlap | `B5:B1004` | Cpk megfelelőségi és nem értékelhető állapot. |
+| Adatlap | `C5:E1004` | Nem értékelhető Cp, Cpl, Cpu jelölése. |
+| Adatlap | `Q5:HH1004` | Nyers mérések viszonya a specifikációhoz. |
+| `Characteristic chart` | B5, D5, F5, H5; B34:B233; I34:J233; L5, L7 | Kiválasztott jellemző mutatói, értékek, állapotok, számlálók. |
+| `Characteristic chart` | F8 (konfigurálható változatok) | Célérték szerinti szöveges értékelés. |
 
-A következő szabályok mindhárom egységesített Cpk-sablonra vonatkoznak: `base_Cpk_6sigma_EN.xlsx`, `base_Cpk_configurable_target_EN.xlsx`, `base_Cpk_configurable_target_HU.xlsx`. A generátor a Cpk-eredmények színét maga is beállítja. A többi cella feltételes színezése a kiválasztott XLSX-sablontól függ; az új soroknál az ismert tartományokat bővíti.
+Az 5–1004. sor pontosan 1000 jellemzőt, a Q:HH tartomány 200 mintát fed le. A régi 1000. sorig tartó szabályok nem fednék le az utolsó négy jellemzőt. A sablonban lévő tartományokat ezért a generátortól függetlenül kell karbantartani.
 
-| Szín | Háttér | Cpk-eredmény | Egyedi mérési érték |
+| Szín | Háttér | Cpk | Mérési adat |
 | --- | --- | --- | --- |
-| Zöld | `#E2F0D9` | Eléri vagy meghaladja a célértéket. | Az érvényes tűréshatáron belül vagy pontosan a határon van. |
-| Piros | `#FFC7CE` | A célérték alatt van, a negatív Cpk is ide tartozik. | A megadott tűréshatáron kívül van. |
-| Szürke | `#E7E6E6` | Nem számítható index vagy érvénytelen célérték. | Hiányzó/nem numerikus mérés, mindkét határ hiánya, fordított vagy nulla szélességű tűrés. |
-| Sárga | `#FFF2CC` | Nem külön Cpk-minősítés. | A grafikon külön sávjelzése figyelmeztethet a célsávon vagy a mért sávon kívüli adatra. |
+| Zöld | `#E2F0D9` | Cpk ≥ érvényes cél | Az érvényes specifikáción belül, a határokat is beleértve. |
+| Piros | `#FFC7CE` | Cpk < cél (negatív érték is) | A megadott specifikáción kívül. |
+| Szürke | `#E7E6E6` | Nem értékelhető eredmény vagy érvénytelen cél | Nem numerikus/hiányzó adat vagy nem használható specifikáció. |
+| Sárga | `#FFF2CC` | Nem önálló Cpk-osztály | A grafikon külön sávjelzése. |
 
-Egyetlen megadott, érvényes határ esetén az egyedi mérés az alapján értékelhető. A nem használt jellemzősorok nem kapnak Cpk-minősítést. A színezés nem helyettesíti a mérési és statisztikai ellenőrzést. A legutóbb egységesített sablonok Arial betűtípust és a normál adatcellákban 10 pontos méretet használnak. Régebbi sablon esetén a nyers adatok vagy a grafikon eltérően jelenhet meg.
+A Cpk-oszlop és a grafikon Cpk-cellája a fix sablonban az 1,67-es küszöböt használja. A két konfigurálható sablon adatlapján a szabály hivatkozása:
 
-A generált riport ismert feltételes formázási tartományai: B5:B1004 (Cpk), C5:E1004 (képességmutatók), Q5:HH1004 (nyers adatok). A grafikon lapon a nyers adatok helye B34:B233. A `Characteristic chart!B8` mindkét konfigurálható változatban a Cpk célértéke; a fix 6σ sablonnál a küszöb 1,67.
+```excel
+INDIRECT("'Characteristic chart'!$B$8")
+```
+
+A grafikon munkalapján a szabályok közvetlenül a `$B$8` cellát használják. A konfigurálható angol sablonból eltávolítottuk a két, ezzel ütköző korábbi 1,67-es Cpk-szabályt. Az új magyar és angol sablonban a Cpk színezése egyaránt a B8 értékét követi. A nyers mérési értékeket továbbra is az LSL/USL, nem a Cpk-cél szerint színezi az Excel. Üres jellemzősornál az adatlap szabályai nem adnak Cpk-minősítést.
+
+**Karbantartás:** az alapsablon Excelben történő megnyitása után a Kezdőlap → Feltételes formázás → Szabályok kezelése menüpontban módosítsd a szükséges szabályokat. A hatókört állítsd a teljes munkalapra, ellenőrizd az alkalmazási tartományokat, a relatív/abszolút hivatkozásokat és az egymással ütköző prioritásokat. Ne vezess be formázási logikát a Python-generátorba. Részletesen: [README_TEMPLATES.md](README_TEMPLATES.md).
 
 ## 6. Hogyan számolja a program a tűréshatárokat?
 
-A Cpk- és az R&R-program közös szabályokat használ: [tolerance_policy.py](tolerance_policy.py) és [tolerance_config.json](tolerance_config.json). A Cpk-program először a külön megadott beállításfájlt, majd a DCL-mappában, a keresés kezdőmappájában és a program/EXE mappájában lévő JSON-t keresi. Ha nincs ilyen fájl, a beépített szabályt használja. Egyszerre egy beállításfájllal dolgozik, a fájlokat nem egyesíti.
+A Cpk és R&R közös [tolerance_policy.py](tolerance_policy.py) modulját a [tolerance_config.json](tolerance_config.json) szabályozza. A keresési sorrend: explicit `--tolerance-config`, vizsgálati mappa, keresési gyökér, script/EXE mappa; végül a beépített politika. Egy konfigurációt használ, nincs JSON-összefésülés.
 
 ```json
 {
@@ -364,107 +301,79 @@ A Cpk- és az R&R-program közös szabályokat használ: [tolerance_policy.py](t
 }
 ```
 
-A szabályok sorrendje: jellemző sorszáma (1-től) → pontos név → teljes névre illeszkedő reguláris kifejezés → `nom_nom` jelölés → numerikus névleges értékhez tartozó alapbeállítás. A név összehasonlításánál nem számít a kis- vagy nagybetű. Ütköző abszolút és relatív minták hibát okozhatnak.
-
-A `relative` és a `percent` százalékos tűrést jelöl; az `absolute` közvetlenül megadott határértéket. A `require_explicit` esetén a numerikus névleges értékhez külön meg kell adni az értelmezési módot. A `%` jel százalékos értelmezést választ; az abszolút beállítással való ütközés hiba.
-
-Ha $N$ a névleges érték, $p_L$ az alsó és $p_U$ a felső százalékos eltérés nagysága, akkor:
+A felülírások prioritása: 1-től számozott index, pontos név (kis-/nagybetűtől függetlenül), teljes névre illeszkedő minta. Ütköző relatív és abszolút minták hibát jelentenek. Ezek hiányában `nom_nom` esetén abszolút, numerikus névleges értéknél az alapértelmezett mód használatos. A `relative` a `percent` megfelelője; `require_explicit` esetén külön besorolás szükséges. A `%` jel explicit százalékos értelmezés, amely nem egyeztethető össze abszolút felülírással.
 
 $$
-LSL=N-\frac{\lvert N\rvert p_L}{100},\qquad USL=N+\frac{\lvert N\rvert p_U}{100}
+LSL=N-|N|\frac{p_L}{100},\qquad USL=N+|N|\frac{p_U}{100}
 $$
 
-Abszolút módban a megadott határérték változtatás nélkül kerül a riportba. A `-1` csak százalékos módban hiányjelző, abszolút módban valódi szám is lehet. A `-`, üres érték, `nan`, `n/a`, `none`, `null` hiányt jelent. Ha a névleges érték nem numerikus, és nincs megfelelő értelmezési szabály, a program nem állít elő kiszámított tűréshatárt.
+| Névleges | Nyers alsó / felső | Mód | LSL / USL |
+| --- | --- | --- | --- |
+| 100 | 10 / 20 | percent | 90 / 120 |
+| -100 | 10 / 20 | percent | -110 / -80 |
+| 100 | -1 / 20 | percent | nincs / 120 |
+| nom_nom | -1 / 20 | absolute | -1 / 20 |
 
-| Névleges / alsó / felső | Értelmezés | LSL / USL |
-| --- | --- | --- |
-| 100 / 5 / 10 | Százalékos | 95 / 110 |
-| 100 / 95 / 110 | Abszolút | 95 / 110 |
-| nom_nom / 0.1 / 0.2 | Abszolút | 0,1 / 0,2 |
-| 100 / -1 / 10 | Százalékos | üres / 110 |
-| 0 / 10 / 10 | Százalékos | 0 / 0, ellenőrizni kell |
-| - / 890 / 1105 | Nincs külön szabály | nincs számított határ |
+Abszolút módban a nyers határ a specifikáció. A `-1` csak százalékos módban hiányjelző; üres szöveg, `-`, `nan`, `n/a`, `none`, `null` szintén hiány. Értelmezhető névleges érték és besorolás nélkül nem szabad határt kitalálni. A fordított határsorrend hibás; az azonos alsó és felső határ felülvizsgálandó, képességmutató nélkül megőrizhető. `--strict-limits` esetén a felülvizsgálandó megtartott specifikáció megállítja a riportkészítést.
 
-### Nulla szélességű, hiányzó és hibás tűrések
-
-Ha $USL=LSL$, a tűrésmező szélessége nulla. A program alapesetben megtartja a numerikus méréseket és a határokat, a `cpk_limit_audit.csv` fájlban jelzi a felülvizsgálat szükségességét, és folytatja a riport készítését. A Cp, Cpk, Cpl és Cpu cella üres marad. A leíró statisztikák, például az átlag és a szórás, számíthatók, ha van hozzájuk elegendő adat. A megfelelő sablonban az ilyen mérések szürke hátterűek.
-
-- Ha csak az egyik határ hiányzik, az elérhető oldali képességmutató számítható. Ha mindkettő hiányzik, nincs képességmutató.
-- Ha a számított határok sorrendje fordított, egy határ érvénytelen szám, vagy a százalékos eltérés negatív (a `-1` hiányjelző kivételével), a program az érintett jellemzőről az előző fejezet szerint döntést kér. Nem javítja ki a specifikációt találgatással.
-- A `--strict-limits` leállítja az adott mappa riportkészítését, ha a döntések után megmaradt specifikációk között felülvizsgálandó van, így például egy numerikus, nulla szélességű tűrés. Ez a kapcsoló nem helyettesíti az eltérések interaktív kezelését.
-
-A `--accept-inferred` megmaradt, de a nulla szélességű tűrések alapértelmezett megtartásához már nem szükséges. Nem változtatja meg a tűrésszámítást, és nem engedélyezi különböző határok együttes használatát. X/Y szétválasztás után ellenőrizd a sorszám alapján megadott felülírásokat, mert a jellemzők helye megváltozhat.
-
-A [minta DCL](sample%20dcl.dcl) tartalmaz olyan optikai intenzitáshatárokat, amelyekhez nincs névleges érték, és további HAMEG lépéseket is. A jelenlegi alapbeállítás nem mindegyikhez ad értelmezési szabályt. Az abszolút határokat és a folyamatlépések besorolását csak a jóváhagyott teszterbeállítások alapján egészítsd ki. Ne találj ki hiányzó határértéket. Ez az útmutató nem változtat a JSON-fájl tartalmán.
+A [sample dcl.dcl](sample%20dcl.dcl) formátumpélda. A tesztlépésekhez tartozó külön határértelmezést csak jóváhagyott teszterbeállítás alapján bővítsd; a konfiguráció megváltoztatása nem alkalmas a hibás mérési eredmény elfedésére.
 
 ## 7. Elkészült fájlok és ellenőrzés
 
-| Fájl | Mit találsz benne? |
+| Fájl | Szerep |
 | --- | --- |
-| `Cpk_<termék>.xlsx` | Az elkészült Excel-riport. |
-| `cpk_sources.csv` | Melyik elfogadott DCL melyik Excel-oszlopba került. |
-| `cpk_dcl_filter_audit.csv` | Mely fájlokat fogadta el vagy hagyta ki a program, és miért. |
-| `cpk_limit_audit.csv` | Eredeti és számított határok, a számítási mód megjelölésével. |
-| `cpk_mismatch_audit.csv` | Jellemzőnkénti Include/Skip/Stop döntés, referencia és tényleges névleges érték, nyers határok, mérés és az eltérés oka. |
-| `cpk_characteristic_audit.csv` | A jellemzők besorolása, a mérések száma és a számíthatóság. |
-| `merged.txt`, `limits.txt` | Az összegyűjtött mérési és határadatok. |
+| `Cpk_<termék>.xlsx` | Excel-riport. |
+| `cpk_sources.csv` | Elfogadott DCL-ek és a riportbeli mintaoszlopok. |
+| `cpk_dcl_filter_audit.csv` | Fájlszintű elfogadás/kizárás és indok. |
+| `cpk_limit_audit.csv` | Nyers határok, értelmezés, kiszámított specifikáció. |
+| `cpk_mismatch_audit.csv` | Jellemzőszintű eltérések és döntések. |
+| `cpk_characteristic_audit.csv` | Jellemzők számíthatósága, adatminősége. |
+| `merged.txt`, `limits.txt` | Összegyűjtött mérési és specifikációs adatok. |
 
-A jellemzők ellenőrzése során az alábbi jelölésekkel találkozhatsz:
-
-| Jelölés | Jelentés |
+| Jellemző-audit státusz | Jelentés |
 | --- | --- |
-| `SKIPPED_BY_REVIEW` | Felhasználói vagy automatikus döntés alapján kihagyott jellemző. |
-| `INCLUDED_RAW_ONLY` | Csak nyers szöveges adatként megtartott jellemző. |
-| `EXCLUDED_NONMEASUREMENT` | Nem numerikus mérési jellemzőként kezelt rekord. |
-| `ZERO_WIDTH` | Nulla szélességű tűrés. |
+| `SKIPPED_BY_REVIEW` | Felülvizsgálatkor kihagyva. |
+| `INCLUDED_RAW_ONLY` | Csak nyers adatok. |
+| `EXCLUDED_NONMEASUREMENT` | Nem mérési jellegű rekord. |
+| `ZERO_WIDTH` | Azonos alsó és felső határ. |
 | `INCOMPLETE_OR_NONNUMERIC` | Hiányos vagy nem numerikus mintasor. |
-| `INSUFFICIENT_OR_CONSTANT` | Túl kevés adat vagy azonos értékekből álló mintasor. |
-| `NO_NUMERIC_SPEC` | Nincs használható numerikus tűréshatár. |
-| `NUMERIC_CANDIDATE` | Képességszámításra alkalmasnak jelölt adat; nem termékjóváhagyás. |
+| `INSUFFICIENT_OR_CONSTANT` | Elégtelen elemszám vagy állandó mérési sor. |
+| `NO_NUMERIC_SPEC` | Nincs használható határ. |
+| `NUMERIC_CANDIDATE` | Számításra alkalmas adat; nem termékjóváhagyás. |
 
-Ha egy mappa feldolgozása sikertelen, az ott lévő régi riport megmaradhat az új ellenőrző fájlok mellett. Hiba esetén a program megpróbálja a többi mappát is feldolgozni; szándékos `N` megszakításkor nem folytatja a bejárást. Ellenőrizd a konzol összegzését, a kilépési kódot és a fájlok módosítási időpontját. Ha az XLSX felülírása jogosultsági hibát ad, zárd be a riportot Excelben, ellenőrizd a mappa írási jogosultságát, majd futtasd újra. A program az új riportot ideiglenes fájlba menti, és csak sikeres mentés után próbálja lecserélni a régit.
+A riport ideiglenes fájlba készül; a meglévő XLSX lecserélése csak sikeres mentés után történik. Sikertelen mappafeldolgozáskor a korábbi riport és az új auditfájlok együtt is jelen lehetnek. Ellenőrizd az időbélyegeket, a konzol összesítését és a kilépési kódot. Ha a riport Excelben nyitva van, zárd be és szükség esetén futtasd újra.
 
-Nyisd meg a riportot Excelben, számoltasd újra, ellenőrizd a mintaszámot, a tűréshatárokat, a kiválasztott jellemzőt, a képességmutatókat és a grafikon sávját. Nézd meg az A4 fekvő nyomtatási képet is. A 6σ sablonnál a mért szórásból számított sávot, a két beállítható sablonnál a B8 célértéket és a hozzá tartozó célsávot ellenőrizd.
+### Éles használat előtti ellenőrzés
+
+1. Ellenőrizd a DCL-forrásokat, darabszámot, specifikációt és a felülvizsgálati CSV-ket.
+2. Nyisd meg az elkészült riportot asztali Excelben, számoltasd újra. Ellenőrizd a képességmutatókat és a kiválasztott jellemző grafikonját.
+3. Az első és az utolsó használt jellemzőnél ellenőrizd a színezést, teljes kapacitásnál az 1004. sort és a HH oszlopot is.
+4. A két konfigurálható sablonban módosítsd próbaként a B8 célértéket egy elkülönített másolaton: a Cpk színe és a célsáv változzon, a számított Cpk és a nyers adatok ne.
+5. Ellenőrizd a nem numerikus, hiányos és egyoldali tűrésű jellemzőket, majd a fekvő A4 nyomtatási képet.
 
 ## 8. Riportellenőrzés és külön tesztmásolat
 
-A [cpk_measurement_audit.py](cpk_measurement_audit.py) az elkészült XLSX-riportot ellenőrzi. Az `openpyxl` és az `lxml` szükséges hozzá. A `CpkSource` tábla és a fejléc alapján azonosítja a forráslapot, a `STDEV` képletből pedig a mintaoszlopokat. A kihagyott, képletként megadott vagy hiányos értékeket nem tekinti teljes numerikus mintának.
+A [cpk_measurement_audit.py](cpk_measurement_audit.py) különálló program, nem a generátor formázási része. `openpyxl` és `lxml` szükséges hozzá. A numerikus Cpk-t a tárolt mérésekből ellenőrzi; a forráslapot a `CpkSource` tábla, a mintaoszlopokat a szórásképlet alapján azonosítja.
 
 ```powershell
+python -m pip install openpyxl lxml
 python .\cpk_measurement_audit.py "C:\Measurements\CPK" --list-only
 python .\cpk_measurement_audit.py "C:\Measurements\CPK\FCT_A\Cpk_FCT_A.xlsx" --output-dir "C:\Tests\Synthetic"
 ```
 
-| Kapcsoló | Mire való? |
+| Kapcsoló | Funkció |
 | --- | --- |
-| `input` | Excel-fájl vagy keresési mappa; alapból az aktuális munkamappa. |
-| `--list-only` | Fájlok felsorolása megnyitás nélkül. |
-| `--output-dir PATH` | Külön mappa a tesztfájlokhoz. |
-| `--seed N` | Megismételhető teszt azonos kiinduló beállítással. |
-| `--threshold N` | Ellenőrzési küszöb; ennek hiányában a B8 célérték vagy 1,67. |
-| `--default-target N` | A felhasználó által indított teszt alapértelmezett célértéke. |
-| `--sheet NAME` | A forráslap külön kiválasztása. |
+| `input` | Eredeti XLSX vagy keresési mappa (alapból munkamappa). |
+| `--list-only` | Csak felsorolás, nem tartalmi audit. |
+| `--output-dir PATH` | Elkülönített kimeneti hely. |
+| `--seed N` | Megismételhető szoftverteszt. |
+| `--threshold N` | Auditküszöb felülírása; alapból B8 vagy 1,67. |
+| `--default-target N` | Elkülönített szimuláció céljának alapértéke; egyébként küszöb + 0,02. |
+| `--sheet NAME` | Forráslap kiválasztása. |
 
-Az ellenőrzőprogram a mérésekből maga számolja újra a Cpk-t. Ha az érték kisebb az ellenőrzési küszöbnél, az elkülönített szimulációhoz célértéket kérhet. A `--threshold` nem változtatja meg a riport B8 celláját. A `--default-target` hiányában a felajánlott cél az ellenőrzési küszöb + 0,02. A kihagyott jellemzők nem jelennek meg az auditban; a csak nyers adatként megőrzött, hiányos és érvénytelen adatok nem kapnak szimulált képességértéket.
+A küszöb paramétere csak az audit döntését módosítja, nem az Excel B8 celláját és nem a feltételes formázást. A mappás keresés kizárja az alap sablonokat, átmeneti és szintetikus fájlokat. A hiányos, szöveges vagy nem értékelhető mérésekből nem képez érvényes Cpk-t.
 
-Mappás kereséskor az alap sablonfájlokat (`base_`), ideiglenes riportokat és a korábban létrehozott szintetikus tesztfájlokat nem ajánlja fel. A `--list-only` csak fájlneveket sorol fel, nem ellenőrzi a munkafüzet tartalmát.
-
-### Hol jelennek meg az audit adatai?
-
-Az eredeti XLSX-fájl változatlan marad. Az új fájl nevében `_SYNTHETIC_TEST_ONLY` jelölés szerepel. A tesztmásolatban is érintetlen maradnak az eredeti munkalapok, mérési értékek, képletek, cellamegjegyzések, grafikonok és nyomtatási beállítások. **Minden auditadat, megjegyzés és szimulált mérési érték kizárólag a `SYNTHETIC TEST AUDIT` munkalapra kerül.**
-
-| Oszlop | Az auditlap összesítőjének tartalma |
-| --- | --- |
-| A | Jellemző neve |
-| B | Eredeti Excel-sor száma |
-| C | A mérési cellák tartománya |
-| D | Eredeti Cpk |
-| E | A szimulációhoz megadott minimális Cpk-cél |
-| F | Szimulált Cpk |
-| G | Auditstátusz |
-| H | Megjegyzés |
-
-Az összesítő alatt követhető az eredeti munkalap, cellacím, eredeti és szimulált mérési érték. A forrásfájl SHA-256 lenyomata és a szimuláció véletlenszám-kezdőértéke is rögzítve van. A szimulált értékek nem kerülnek a fő mérési táblázatba, ezért az eredeti grafikonok és képletek továbbra is az eredeti adatokat mutatják. Az audit F oszlopában találod a szimuláció eredményét, nem a fő riport B oszlopában.
+Az opcionális szimuláció eredménye külön `_SYNTHETIC_TEST_ONLY.xlsx` fájl `SYNTHETIC TEST AUDIT` lapján szerepel. Az eredeti munkalapok és feltételes formázás változatlanok. A tesztlap összesítője tartalmazza a jellemzőt, eredeti sort, méréstartományt, eredeti Cpk-t, tesztcélt, szimulált Cpk-t, státuszt és megjegyzést (A:H). A részletes nyomkövetésben a forráslap, cellacím és az eredeti, illetve szimulált érték is rögzített; a forrás SHA-256 lenyomata és a véletlen kezdőérték megmarad. A fő riport továbbra is az eredeti méréseket mutatja.
 
 > [!WARNING]
-> A szintetikus tesztfájl nem valódi mérési eredmény. Csak elkülönített szoftverteszteléshez használható, nem termékjóváhagyáshoz vagy éles adatimporthoz. A gyártásban talált problémát valódi méréssel, az ok feltárásával és jóváhagyott javító intézkedéssel kezeld.
+> A szintetikus érték kizárólag elkülönített szoftvertesztelésre használható. Nem valódi mérési eredmény, nem termékjóváhagyási bizonyíték, és nem kerülhet éles mérési adatbázisba. Valódi eltérés esetén az ok kivizsgálása és a jóváhagyott javító intézkedés szükséges. Az R&R mutatónkénti intézkedési audit külön munkamenet; lásd [README_RANDR.md](README_RANDR.md).
