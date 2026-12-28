@@ -17,7 +17,7 @@ DEPENDENCY_ERROR = None
 try:
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
-    from rr_layout import SEED_CHARACTERISTICS, check_count, resize_workbook
+    from rr_layout import MSA_RECAP, SEED_CHARACTERISTICS, check_count, resize_workbook
     from openpyxl.workbook.properties import CalcProperties
     from openpyxl.worksheet.page import PageMargins
     from openpyxl.worksheet.pagebreak import RowBreak, ColBreak
@@ -799,8 +799,13 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                 for r, v in enumerate(values[i], FIRST_ROW):
                     set_cell(ws, r, c, v)
         # Number recap rows by global characteristic position.
-        recap = wb[RECAP_SHEET]
-        populate_report_header(recap, header)
+        recaps = [wb[RECAP_SHEET]]
+        if MSA_RECAP in wb.sheetnames:
+            recaps.append(wb[MSA_RECAP])
+        for recap in recaps:
+            populate_report_header(recap, header)
+        if end > 1000:
+            print("WARNING: Beyond characteristic 1000, Excel formatting coverage is not guaranteed.")
         reviewed = {i for i in range(start, end)
                     if specs[i].reason.startswith("Metadata mismatch:")
                     or classifications[i] in ("categorical", "skipped")}
@@ -817,18 +822,20 @@ def generate_workbooks(root, template, records, values, specs, classifications, 
                     for cell in row:
                         if cell.data_type == "f":
                             cell.value = None
-            for col in range(1, 13):
-                recap.cell(8+i, col).value = None
-            if classifications[i] != "skipped":
-                set_cell(recap, 8+i, 1, records[i].name)
-                set_cell(recap, 8+i, 12, "CSAK NYERS ADAT" if graph["A3"].value == "Jellemző"
-                         else "RAW DATA ONLY")
+            for recap in recaps:
+                for col in range(1, 13):
+                    recap.cell(8+i, col).value = None
+                if classifications[i] != "skipped":
+                    set_cell(recap, 8+i, 1, records[i].name)
+                    set_cell(recap, 8+i, 12, "CSAK NYERS ADAT" if graph["A3"].value == "Jellemző"
+                             else "RAW DATA ONLY")
             # Keep the fixed helper position but do not offer it as a chart item.
             graph.cell(5+i, 18).value = None
         guard_legacy_results(wb, end, excluded=reviewed)
-        for offset in range(end):
-            recap.cell(8 + offset, 13).value = (
-                start + offset + 1 if start + offset < end and classifications[start+offset] != "skipped" else None)
+        for recap in recaps:
+            for offset in range(end):
+                recap.cell(8 + offset, 13).value = (
+                    start + offset + 1 if start + offset < end and classifications[start+offset] != "skipped" else None)
         # Select the first complete numeric characteristic, or the first imported one.
         candidates = [i for i in range(start, end)
                       if classifications[i] not in ("process", "categorical", "skipped")

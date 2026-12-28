@@ -15,6 +15,7 @@ MAX_CHARACTERISTICS = 16384 - FIRST_COL + 1
 MEASUREMENT = 'FICHIER DE MESU'
 GRAPH = 'GRAPHIQUES MSA'
 RECAP = 'RECAPITULAT'
+MSA_RECAP = 'RECAPITULAT MSA4'
 VALEO = 'CAPA VALEO'
 QS = 'CAPA QS9000'
 
@@ -190,5 +191,7 @@ def resize_workbook(wb, n):
     legacy_resize(wb[VALEO],n,40,3)
     legacy_resize(wb[QS],n,20,1)
     recap_resize(wb[RECAP],n)
+    if MSA_RECAP in wb.sheetnames:
+        recap_resize(wb[MSA_RECAP], n)
     # The BASE workbook owns all conditional-format ranges and rules.
     configure_selector(wb[GRAPH],n)

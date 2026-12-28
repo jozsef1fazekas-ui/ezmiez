@@ -1,10 +1,12 @@
-# Rövidítések, számított mutatók és értelmezés – EN / HU
+# Mi az az EV, és mitől lesz nagy? – angol–magyar szótár
 
-[Főoldal](README.md) · [Cpk – 101](README_CPK.md) · [Gage R&R – 101](README_RANDR.md) · [Excel-sablonok](README_TEMPLATES.md) · [Wide export](README_WIDE_EXPORT.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Az Ezmiez kétnyelvű műszaki szótára. Az angol megnevezéseket a magyar értelmezés, a használt képlet és a munkafüzetbeli hely egészíti ki. A cellahivatkozások az első jellemzőre vonatkoznak, ha másként nem jelezzük. A dokumentum a frissített generátorokkal, a hét Excel BASE fájllal és a mutatónkénti R&R audittal együtt értendő.
+Ha már előtted van a riport, a Ctrl+F-fel keress rá arra, ami a cellában áll. Az angol nevet is meghagytuk, így akkor is megtalálod, ha a kollégád az angol Excelt küldte át.
 
-## 1. Melyik vizsgálat mire való?
+## Mit szeretnél megtudni?
+
+A telefonod elég jól észreveszi, ha a füledhez emeled. Rábíznád a telekhatár kimérését is? Amikor azt kérdezed, jó-e egy műszer, tedd hozzá, mit akarsz mérni vele, és mekkora eltérés fér bele.
 
 | Vizsgálat | A vizsgálat célja | Korlát |
 | --- | --- | --- |
@@ -14,9 +16,9 @@ Az Ezmiez kétnyelvű műszaki szótára. Az angol megnevezéseket a magyar ért
 | EMP | A darabok elkülöníthetőségének és operátorok viselkedésének diagnosztikája | Nem etalonhoz viszonyított kalibrálás |
 | R&R target Cpk | A kívánt képességhez tartozó szórás és grafikus célsáv | Az ismételt R&R adatok nem független gyártási minták |
 
-A gyártási képességhez reprezentatív folyamatminta szükséges. A keresztezett R&R esetén azonos darabok ismételt mérése a cél. A két adatállományt elkülönítve kell kezelni.
+Gyártási darabokhoz indulj a [Cpk leírásánál](README_CPK.md). Ha ugyanazokat a darabokat mérte meg három ember többször, az [R&R leírása](README_RANDR.md) kell.
 
-### 1.1. Érintett sablonok
+## Melyik fájlban és melyik lapon keressem?
 
 | BASE fájl | Típus |
 | --- | --- |
@@ -35,16 +37,15 @@ A gyártási képességhez reprezentatív folyamatminta szükséges. A keresztez
 | `FICHIER DE MESU` | R&R mérési mátrix, modern eredmények és paraméterek |
 | `CAPA VALEO` | Legacy részletező blokkok, 40 sor/jellemző |
 | `CAPA QS9000` | Legacy komponensek és arányok, 20 sor/jellemző |
-| `RECAPITULAT` | Legacy összesítés, egy sor/jellemző |
+| `RECAPITULAT` | Legacy VALEO/QS9000 összesítés (5,15σ). |
+| `RECAPITULAT MSA4` | MSA4 összesítés (6σ). K a tűrésarány, L a hozzá tartozó minősítés. |
 | `GRAPHIQUES MSA` | A választott R&R jellemző grafikonjai és eredményei |
 | `RR NONMEASUREMENT` | Szükség esetén a nem mérési vagy nyersen megőrzött adatok |
 | `SYNTHETIC TEST AUDIT` | Elkülönített Cpk tesztmásolat auditlapja, nem éles adatlap |
 
-A Cpk generátor 1000 jellemző és 200 minta kezelésére méretezi az adatlapot. Az R&R BASE 50 előkészített jellemzőhelyből indul (F:BC); a riport mérete a jellemzőszámhoz igazodik. Az Excel oszlopkorlátja alapján az R&R elméleti felső határa 16 379 jellemző. Ez nem igazolt gyakorlati teljesítményhatár. A natív feltételes formázás rövidebb tartományai mindkét riporttípusnál 1000 jellemzőre vannak előre beállítva; a generátor nem változtatja meg őket (lásd 8.1).
+### Mit jelent egy kör?
 
-### 1.2. Mérési terv
-
-R&R: 10 darab × 3 operátor × 3 ismétlés = 90 alapmérés. Darabonként kilenc mérés készül. A plusz tíz hely nem része az MSA4 és EMP alapszámításainak.
+Tíz darab, három ember, fejenként három kör. A kilencven alapmérés mellé még tíz külön helyed van.
 
 | `FICHIER DE MESU` sorai | Tartalom |
 | --- | --- |
@@ -55,9 +56,9 @@ R&R: 10 darab × 3 operátor × 3 ismétlés = 90 alapmérés. Darabonként kile
 | 95–104 | EXTRA, kiegészítő nyers mérési helyek |
 | 288 / 320 / 324 | Opcionális TW, felbontás, független termékszórás |
 
-A `COMPLETE` / `TELJES` numerikus teljességet jelent. Az azonos fizikai darabok helyes sorrendjét külön kell biztosítani. Az audit a képletből származó mérési bemenetet nem tekinti eredeti megfigyelésnek.
+A `TELJES` annyit mond, hogy minden szükséges szám ott van. Azt neked kell ellenőrizned, hogy a negyedik helyen mindig ugyanaz a darab volt-e.
 
-## 2. Tűrések, folyamatképesség és szórás
+## Honnan meddig jó a darab?
 
 | Jel | English | Magyar |
 | --- | --- | --- |
@@ -72,13 +73,13 @@ A `COMPLETE` / `TELJES` numerikus teljességet jelent. Az azonos fizikai darabok
 | SD | Standard Deviation | Szórás |
 | MIN / MAX / R | Minimum / Maximum / Range | Minimum / maximum / terjedelem |
 
-A pozitív kétoldali tűrés szélessége $TW=USL-LSL$. A DCL-ben található nyers `LCL` és `UCL` mezők specifikációs bemenetek, nem automatikusan statisztikai határok. A [tolerance_policy.py](tolerance_policy.py) és [tolerance_config.json](tolerance_config.json) szabályozza értelmezésüket. Relatív tűrés esetén, a százalékos eltérésekkel:
+A két határ távolsága a tűrésszélesség, $TW=USL-LSL$. Az 5,2 Ω ±1% esetén ez **0,104 Ω**, mert a névlegestől mindkét irányban 0,052 Ω-ot mehetsz el. Százalékos módban a két oldalra külön számolunk.
 
 $$LSL=N-|N|t_L/100,\qquad USL=N+|N|t_U/100$$
 
-Abszolút módban a nyers értékek közvetlenül határok. A relatív `-1` hiányjelző, de abszolút módban negatív határ is érvényes lehet. Egyoldali, hiányzó és nulla szélességű tűrést meg kell különböztetni. A név- és indexalapú felülírásokat, az optikai jellemzőket és a `nom_nom` esetet a [Cpk útmutató](README_CPK.md) részletezi.
+Abszolút határnál a fájlban már a kész érték van. Ilyenkor a −1 is lehet valódi határ. Százalékos módban a −1 hiányt jelöl.
 
-### 2.1. Cpk és Ppk
+### Cpk és Ppk
 
 $$\bar{x}=\frac{1}{n}\sum_{i=1}^{n} x_i,\qquad s=\sqrt{\frac{\sum_{i=1}^{n}(x_i-\bar{x})^2}{n-1}}$$
 
@@ -93,7 +94,7 @@ $$\bar{x}=\frac{1}{n}\sum_{i=1}^{n} x_i,\qquad s=\sqrt{\frac{\sum_{i=1}^{n}(x_i-
 | CQL / CQ_L | Lower Quality Capacity / alsó minőségi tartalék | $\bar{x}-3s-LSL$ |
 | CQ | Quality Capacity / minőségi tartalék | $\min(CQ_U,CQ_L)$, értelmezési segédmutató |
 
-A riport a teljes mintaszórást (`STDEV`) használja, ezért a felirat ellenére a képesség Pp/Ppk jellegű. A klasszikus Cp/Cpk a folyamaton belüli szórás becslését igényli. Egyoldali specifikációból csak a megfelelő oldali index számítható. Nulla szórás vagy érvénytelen specifikáció esetén nem szabad mesterségesen kedvező mutatót képezni. A negatív képességérték információ: az átlag kívül esik egy érvényes határon. Nem szabad nullára csonkolni.
+A riport az összes bevont minta szórását használja. Ezért a Cpk felirat mögött Ppk jellegű érték van. Ha alcsoporton belüli szórást kértek, tisztázzátok, melyik számítást várják.
 
 | Cpk adatlap, 5. sortól | Tartalom |
 | --- | --- |
@@ -105,11 +106,9 @@ A riport a teljes mintaszórást (`STDEV`) használja, ezért a felirat ellenér
 | `Characteristic chart!B3` | Jellemzőválasztó |
 | `Characteristic chart!B8` | Cél-Cpk a konfigurálható változatokban |
 
-A mért $\bar{x}\pm3s$ sáv leíró statisztika, önmagában nem igazol stabil folyamatot vagy garantált kihozatalt.
+## Miért más a régi R&R?
 
-## 3. Legacy R&R – VALEO és QS9000 (5,15σ)
-
-A legacy komponensek szélességi becslések. Az MSA4 megfelelő komponensei egyszórásnyi becslések; a két számsor ezért nem közvetlenül helyettesíthető egymással. A 30 operátor–darab terjedelem átlagát $\bar R$, az operátorátlagok terjedelmét $X_{diff}$, a tíz darabátlag terjedelmét $R_p$ jelöli.
+A VALEO és a QS9000 eredményében már benne van az 5,15-ös szélességszorzó. Ha ezt még egyszer megszorzod hattal, egész más számot fogsz kapni.
 
 | Komponens | Legacy összefüggés | `CAPA QS9000`, első blokk | % tűrés |
 | --- | --- | --- | --- |
@@ -120,7 +119,7 @@ A legacy komponensek szélességi becslések. Az MSA4 megfelelő komponensei egy
 | TV | $\sqrt{GRR^2+PV^2}$ | E12 | – |
 | TW | $USL-LSL$ | I12 | – |
 
-A legacy százalék $100\cdot C/TW$, ahol $C$ a már szélességként becsült komponens; újabb 5,15 vagy 6 szorzó nem alkalmazandó.
+A legacy százalék $100\cdot C/TW$, ahol $C$ a már szélességként becsült komponens. Újabb 5,15 vagy 6 szorzó nem alkalmazandó.
 
 | `CAPA VALEO`, első blokk | Jelentés |
 | --- | --- |
@@ -137,13 +136,13 @@ A legacy százalék $100\cdot C/TW$, ahol $C$ a már szélességként becsült k
 | D32 / D29 / N29 | Operátorátlagok különbsége / EV / AV |
 | D30 / F30 | R&R tűrésarány / minősítés |
 
-A `RECAPITULAT` 8. sorától K a legacy R&R aránya, L a minősítés, M a jellemzősorszám. A generátor `guard_legacy_results()` függvénye képletekkel akadályozza meg a hiányos, állandó vagy érvénytelen kétoldali tűréssel rendelkező vizsgálatok legacy tűrésarányának félrevezető megjelenítését. Ez nem feltételes formázás. A tűréstől független számításokat saját feltételeik szerint kell értékelni.
+A `RECAPITULAT` lapon a 8. sortól K-ban keresd a régi tűrésarányt, L-ben az értékelést és M-ben a sorszámot. A `RECAPITULAT MSA4` lapon ugyanott van az új eredmény. Hiányos vagy állandó adatsornál ellenőrizd a nyers adatokat is.
 
-## 4. MSA4 – Average & Range (6σ)
+## MSA4 – ki, mit és hányszor mért?
 
-MSA = Measurement System Analysis (mérőrendszer-elemzés); R&R = Repeatability and Reproducibility (ismételhetőség és reprodukálhatóság); GRR = Gage R&R; ANOVA = Analysis of Variance (varianciaanalízis). Az alkalmazott átlag–terjedelem eljárás nem becsli külön az operátor–darab kölcsönhatást.
+Az MSA a mérőrendszer elemzése. Az R&R két kérdését otthon is kipróbálhatod egy tolómérővel. Mérd meg háromszor ugyanazt a csavart. Aztán add oda a tolómérőt és a csavart másnak is.
 
-### 4.1. Bemenetek és statisztikák
+### Bemenetek és statisztikák
 
 | English / jel | Magyar | Adatlap / grafikonlap |
 | --- | --- | --- |
@@ -161,7 +160,7 @@ MSA = Measurement System Analysis (mérőrendszer-elemzés); R&R = Repeatability
 | Subgroup ranges | 30 alcsoportterjedelem | F191–220 / F63:F92 |
 | Part means | 10 darabátlag | F222–231 / – |
 
-### 4.2. Variációkomponensek
+### Variációkomponensek
 
 | Jel | English / magyar | Szórásbecslés | Adatlap / grafikonlap |
 | --- | --- | --- | --- |
@@ -171,9 +170,9 @@ MSA = Measurement System Analysis (mérőrendszer-elemzés); R&R = Repeatability
 | PV | Part Variation / darabvariáció | $K_3R_p$ | F130 / B26 |
 | TV | Total Variation / teljes vizsgálati variáció | $\sqrt{GRR^2+PV^2}$ | F131 / B27 |
 
-Az EV a megismételt mérés szórását, az AV az operátorok közti szóráskomponenst közelíti. A PV a kiválasztott darabok különbségétől függ. A TV komponensekből számított érték, nem a 100 hely közvetlen mintaszórása. Az AV gyök alatti negatív becslését a képlet nullára korlátozza; ez nem bizonyít teljes operátoregyezést.
+Ha nálad is ugrálnak a számok, az EV-t nézd meg. Ha külön-külön mindketten közel ugyanazt kapjátok minden próbánál, de te rendszeresen többet mérsz a másiknál, az AV-t. Ha a csavarok egymástól különböznek, az a PV-ben látszik.
 
-### 4.3. A háromféle százalék
+### A háromféle százalék
 
 | Komponens | % Study Variation | % Tolerance | % Contribution |
 | --- | --- | --- | --- |
@@ -184,9 +183,9 @@ Az EV a megismételt mérés szórását, az AV az operátorok közti szórásko
 
 $$\%C_{study}=100\frac{C}{TV},\quad \%C_{tolerance}=100\frac{6C}{TW},\quad \%C_{contribution}=100\frac{C^2}{TV^2}$$
 
-A 6-os szorzó a D239 alapbeállítása. A study a vizsgálati szóráshoz, a tolerance a specifikációs szélességhez, a contribution a varianciához viszonyít. Az Excelben százalékformátumú hányadosok szerepelnek (0,1 = 10%); az audit százalékpontokban közli a százalékértékeket (10 = 10%). A contribution esetén EV + AV = GRR, valamint GRR + PV = 100%. A study arányok összeadása nem ad ilyen eredményt. Kis darabvariáció mellett alacsony tűrésarány és magas study arány együtt is előfordulhat.
+A study a teljes szóráshoz, a tolerance a megengedett szélességhez viszonyít. A contribution a varianciák aránya. A D239 alapértéke 6. Ha valaki csak annyit mond, „az R&R tizenkét százalék”, kérdezz vissza, melyik oszlopból olvasta.
 
-### 4.4. ndc és döntési küszöbök
+### ndc és döntési küszöbök
 
 Az **ndc / NDC** (Number of Distinct Categories) az elkülöníthető darabkategóriák becslése:
 
@@ -200,13 +199,13 @@ A D286 alapértéke 1,41. A nyers érték F307/B253, az egész érték F144/B40.
 | ≥ 10% és < 30% | REVIEW REQUIRED / FELÜLVIZSGÁLANDÓ |
 | ≥ 30% | NOT CAPABLE / NEM ALKALMAS |
 
-A sablon külön minősíti a tűrésarányt (F145/B41) és a study arányt (F158/B54). A nulla TV esetén `NO VARIATION` / `NINCS VARIÁCIÓ` külön állapot; a study és contribution ilyenkor nem értelmezhető. A nulla tűrésarány nem automatikus elfogadás. Az audit alapértelmezett < 10%-os kritériuma szigorúbb lehet, mint a sablon köztes kategóriája; a programkapcsoló nem írja át az Excel képleteit vagy színeit.
+A sablon külön minősíti a tűrésarányt (F145/B41) és a study arányt (F158/B54). A nulla TV esetén `NO VARIATION` / `NINCS VARIÁCIÓ` külön állapot. A study és contribution ilyenkor nem értelmezhető. A nulla tűrésarány nem automatikus elfogadás. Az audit alapértelmezett < 10%-os kritériuma szigorúbb lehet, mint a sablon köztes kategóriája. A programkapcsoló nem írja át az Excel képleteit vagy színeit.
 
-## 5. X̄/R statisztikai határok
+## X̄ és R – jó, ha kilóg egy pont?
 
-X-bar and Range Chart = átlag- és terjedelemkártya. R&R-ben a határon túli alcsoportátlagok megfelelő darabmegkülönböztetésre is utalhatnak. A terjedelem határátlépése az ismétlési kör vizsgálatát indokolja. Ezek nem terméktűrések.
+Az R grafikonon a nagy kilengés miatt nézd végig az ismétléseket. Az átlagok ábráján viszont éppen azt szeretnéd látni, hogy a műszer észreveszi a darabok közti különbséget. A szabályozási határt és a rajzon előírt terméktűrést könnyű összekeverni.
 
-A `FICHIER DE MESU!D281` választható értékei az új sablonokban `A2/D3/D4` és `3 sigma`; az első az alapérték. A korábbi elnevezést használó riportokat az audit kompatibilitási okból továbbra is beolvassa. Az elnevezés módosítása nem cserélte le a módszer képleteit vagy konstansait.
+A `FICHIER DE MESU!D281` választható értékei az új sablonokban `A2/D3/D4` és `3 sigma`. Az első az alapérték. A korábbi elnevezést használó riportokat az audit kompatibilitási okból továbbra is beolvassa. Az elnevezés módosítása nem cserélte le a módszer képleteit vagy konstansait.
 
 | Határ | Adatlap / grafikonlap | A2/D3/D4 | 3 sigma |
 | --- | --- | --- | --- |
@@ -225,11 +224,11 @@ A `FICHIER DE MESU!D281` választható értékei az új sablonokban `A2/D3/D4` �
 
 A határral egyező érték nem számít határátlépésnek. A 90 alapmérés tűrésen kívüli száma nem azonos a hibás fizikai darabok számával vagy a gyártási selejtaránnyal.
 
-## 6. EMP – Evaluation of the Measurement Process
+## EMP – mit nézzek még meg?
 
-Az EMP a mérési folyamat értékelése; a sablonban a 90 alapmérésre épül.
+Az EMP a mérési folyamatot vizsgálja. Ha például egy embernél rendszeresen nagyobb a terjedelem, nézzetek végig együtt egy teljes mérést a befogástól a kiolvasásig.
 
-### 6.1. Újramérés és operátorhatárok
+### Újramérés és operátorhatárok
 
 | Jel | English / magyar | Képlet | Adatlap / grafikonlap |
 | --- | --- | --- | --- |
@@ -239,9 +238,9 @@ Az EMP a mérési folyamat értékelése; a sablonban a 90 alapmérésre épül.
 | $SD_R$ | SD of range / terjedelem szórása | $d_3\sigma_e$ | F293 / B239 |
 | $SE_{\bar R,op}$ | SE of average range / átlagterjedelem standard hibája | $d_3\sigma_e/\sqrt{10}$ | F294 / B240 |
 
-Operátorátlag-határok (F154–155/B50–51): $\bar{\bar X}\pm H\sigma_e/\sqrt{30}$. Operátor-átlagterjedelem felső határa (F156/B52) $\bar R+Hd_3\sigma_e/\sqrt{10}$, alsó határa (F157/B53) $\max(0,\bar R-Hd_3\sigma_e/\sqrt{10})$. H alapból 2,38; a D281 mód vagy a cél-Cpk megváltoztatása nem módosítja ezt az állandót.
+Az operátorátlagok határa (F154–155/B50–51) $\bar{\bar X}\pm H\sigma_e/\sqrt{30}$. Operátor-átlagterjedelem felső határa (F156/B52) $\bar R+Hd_3\sigma_e/\sqrt{10}$, alsó határa (F157/B53) $\max(0,\bar R-Hd_3\sigma_e/\sqrt{10})$. H alapból 2,38. A D281 mód vagy a cél-Cpk megváltoztatása nem módosítja ezt az állandót.
 
-### 6.2. Termékvariancia, DR és SICC
+### Termékvariancia, DR és SICC
 
 | Jel | English / magyar | Adatlap / grafikonlap |
 | --- | --- | --- |
@@ -257,14 +256,14 @@ Operátorátlag-határok (F154–155/B50–51): $\bar{\bar X}\pm H\sigma_e/\sqrt
 
 $$V_{obs,alt}=S_m^2+\frac{8}{9}V_e$$
 
-Ha az F324 pozitív független termékminta-szórást tartalmaz, akkor $V_{obs}$ ennek a négyzete; máskülönben $V_{obs,alt}$. A választott forrás F326/B235. A független termékmintának a mérési folyamattal és egységgel összevethetőnek kell lennie.
+Ha az F324 pozitív független termékminta-szórást tartalmaz, akkor $V_{obs}$ ennek a négyzete. Egyébként a képlet a $V_{obs,alt}$ értékét használja. A választott forrás F326/B235. A független termékmintának a mérési folyamattal és egységgel összevethetőnek kell lennie.
 
 $$V_{true}=\max(0,V_{obs}-V_e)$$
 $$DR=\sqrt{\max(0,2V_{obs}/V_e-1)},\qquad SICC=1-V_e/V_{obs}$$
 
-A DR pozitív $V_e$, a SICC pozitív $V_{obs}$ esetén definiált. A nagyobb DR és az 1-hez közelítő SICC általában jobb megkülönböztetést jelez. A negatív SICC megmarad, nem negatív fizikai varianciát jelent. Ez nem Pearson-korreláció, és a sablon nem végez automatikus EMP I–IV osztályba sorolást. Az audit DR/SICC küszöbei opcionálisak; alapból diagnosztikaként szerepelnek, az értelmezhetetlenség, negatív SICC vagy csonkolt DR-becslés külön jelzés lehet. A független szórás megadása nem módosítja az MSA4 komponenseket.
+A DR pozitív $V_e$, a SICC pozitív $V_{obs}$ esetén definiált. A nagyobb DR és az 1-hez közelítő SICC általában jobb megkülönböztetést jelez. A negatív SICC megmarad, nem negatív fizikai varianciát jelent. Ez nem Pearson-korreláció, és a sablon nem végez automatikus EMP I–IV osztályba sorolást. Az audit DR/SICC küszöbei opcionálisak. Alapból diagnosztikaként szerepelnek, az értelmezhetetlenség, negatív SICC vagy csonkolt DR-becslés külön jelzés lehet. A független szórás megadása nem módosítja az MSA4 komponenseket.
 
-### 6.3. Operátorjelzések és relatív bias
+### Operátorjelzések és relatív bias
 
 | English | Adatlap / grafikonlap | Jelentés |
 | --- | --- | --- |
@@ -278,7 +277,7 @@ A DR pozitív $V_e$, a SICC pozitív $V_{obs}$ esetén definiált. A nagyobb DR 
 
 A relatív bias az operátorok egymáshoz viszonyított eltérése. A közös szisztematikus hibát nem mutatja ki. Abszolút bias, linearitás, hosszú távú stabilitás, mérési bizonytalanság és visszavezethetőség vizsgálata külön feladat.
 
-### 6.4. Felbontás és döntési lépésköz
+### Felbontás és döntési lépésköz
 
 | Jel | English / magyar | Hely |
 | --- | --- | --- |
@@ -290,9 +289,9 @@ $$e_{possible}=1{,}34\sigma_e,\qquad \Delta=\max(q,e_{possible})$$
 
 A döntési lépésközhöz pozitív felbontás szükséges. Az 1,34 tényező a sablon diagnosztikai paramétere, nem hitelesített bizonytalansági vagy garantált hibahatár.
 
-## 7. A nyers elemzés és a cél-Cpk
+## Mit mond a nyers adatok grafikonja?
 
-A nyers elemzés a 100 helyen elérhető numerikus értékeket együttesen vizsgálja. A megfigyelt szórásban a mérőrendszer és a darabok ingadozása is jelen lehet.
+A grafikon a száz helyen talált számokat együtt mutatja. Ebben ugyanannak a darabnak több mérése is benne lehet. Ebből ne következtess száz külön gyártott darab képességére.
 
 | Mutató | Adatlap / grafikonlap |
 | --- | --- |
@@ -305,7 +304,7 @@ A nyers elemzés a 100 helyen elérhető numerikus értékeket együttesen vizsg
 
 A fix 6σ nyers grafikon $m\pm3s_{raw}$ sávot ábrázol. Nem időrendi Individuals/MR kártya.
 
-### 7.1. Konfigurálható változatok
+### Konfigurálható változatok
 
 Cpk esetén a `Characteristic chart!B8`, R&R esetén a `GRAPHIQUES MSA!B2` a célérték (1,67 alapból). R&R D264 a cél átvétele. Legyen T a pozitív cél-Cpk, $d(m)$ az átlagtól a közelebbi érvényes specifikációig tartó előjeles távolság. Kétoldali tűrésnél $d(m)=\min(m-LSL,USL-m)$, egyoldalinál a megfelelő oldal távolsága.
 
@@ -325,11 +324,11 @@ A célszórás pozitív távolság esetén értelmezhető. A tényleges összevo
 | Alcsoportátlag célsáv ($\bar{\bar X}\pm3s_{allowed,study}/\sqrt{3}$) | F270–271 |
 | Operátorátlag célsáv ($\bar{\bar X}\pm3s_{allowed,study}/\sqrt{30}$) | F272–273 |
 
-A cél módosítása a megengedett sávot változtatja, nem a megfigyelt szórást, a tényleges képességindexet vagy az MSA4 és EMP variációkomponenseket. Az összevont R&R indexet nem szabad önálló gyártási képességigazolásként kezelni.
+Ha megemeled a cél-Cpk-t, szűkebb lesz a megengedett sáv. A tegnap mért darab ettől még ugyanakkora marad.
 
-## 8. Grafikonok, színek és jelzések
+## Melyik grafikon mit mutat?
 
-A `GRAPHIQUES MSA!B3` választó az R:S segédtartomány és INDEX képletek segítségével jeleníti meg a jellemző adatait. A `NA()` szándékosan kihagyott pontot jelölhet; nem nullát.
+A `GRAPHIQUES MSA!B3` választó az R:S segédtartomány és INDEX képletek segítségével jeleníti meg a jellemző adatait. A `NA()` szándékosan kihagyott pontot jelölhet. Ne számold nullának.
 
 | Grafikon | Segédadatok a grafikonlapon | Cél |
 | --- | --- | --- |
@@ -338,16 +337,16 @@ A `GRAPHIQUES MSA!B3` választó az R:S segédtartomány és INDEX képletek seg
 | 3 – Operátorok darabonként | A96:D105, J96:K105 | Operátormintázatok |
 | 4 – EMP operátorátlag | A109:E111, J109:K111 | Szintkülönbségek vagy célátlag-sáv |
 | 5 – EMP átlagterjedelem | A109:A111, F109:I111 | Operátoronkénti ismétlési ingadozás |
-| 6 – Variációkomponensek | A115:C118 | EV, AV, GRR, PV study/tolerance; contribution külön D115:D118 és B36:B39 |
+| 6 – Variációkomponensek | A115:C118 | EV, AV, GRR, PV study/tolerance. Contribution külön D115:D118 és B36:B39 |
 | 7 – Nyers grafikon | A128:G227 | 100 mérési hely, termékhatárok és sáv |
 | 8–9 – EMP statisztikai grafikonok | A263:I265 | Cél-Cpk-tól független határok |
 | 10 – Statisztikai X̄ | A271:E300 | A konfigurálható sablon külön statisztikai átlagkártyája |
 
 A két fix R&R BASE 9, a két konfigurálható BASE 10 grafikont tartalmaz. Termékspecifikáció, statisztikai határ és célból képzett sáv három külön fogalom.
 
-### 8.1. Feltételes színezés – kizárólag Excel
+### Miért szürke a cella?
 
-A **feltételes formázás (Conditional Formatting / CF)** szabályai, alkalmazási tartományai, képletei, színei, prioritásai és leállítási feltételei az XLSX BASE munkafüzetek részei. A `cpkmain.py`, `rrmain.py` és `rr_layout.py` nem hoz létre, nem töröl és nem méretez át ilyen szabályokat. A numerikus audit nem cellaszíneket értékel. A normál cellastílusok, képletek és dinamikus elrendezés kezelése ettől külön feladat.
+Először nézd meg, van-e szám a cellában, használható-e a határ, és van-e szórás. A színt az Excel adja. Az audit a számokat ellenőrzi.
 
 | Értékelési háttér | Nyers mérés | Cpk | Érvényes GRR |
 | --- | --- | --- | --- |
@@ -364,18 +363,16 @@ A **feltételes formázás (Conditional Formatting / CF)** szabályai, alkalmaz�
 | Cpk adatlap, Cp/Cpl/Cpu | `C5:E1004` |
 | Cpk adatlap, mérések | `Q5:HH1004` |
 | R&R `FICHIER DE MESU`, mérések | `F5:ALQ104` |
-| R&R `RECAPITULAT` | `K8:K1007`, `L8:L1007` |
+| R&R `RECAPITULAT` és `RECAPITULAT MSA4` | `K8:K1007`, `L8:L1007` |
 | R&R `CAPA VALEO`, eredmény/minősítés | `D30:D39990`, `F30:F39990` |
 | R&R `CAPA VALEO`, nyers mérések | `D13:M39985` |
 | R&R `CAPA QS9000` | `I7:I19987` |
 
-A már XFD-ig terjedő modern MSA4/EMP szabályok és a grafikonlap szabályai változatlanok. A Cpk fix BASE 1,67-es küszöböt használ. A konfigurálható Cpk BASE adatlapján a célhivatkozás `INDIRECT("'Characteristic chart'!$B$8")`. Az angol célváltozat két ütköző, fix 1,67-es szabályát eltávolítottuk; a magyarban nem volt ilyen ütközés.
+A feltételes formázás szabályait csak Excelben szerkeszd. A [sablonoknál](README_TEMPLATES.md) konkrét értékeket is találsz a színek kipróbálásához.
 
-**Karbantartás:** Excel → Kezdőlap → Feltételes formázás → Szabályok kezelése. Az 1000 jellemzőt meghaladó R&R riporthoz a rövidebb tartományokat az Excel BASE-ban kell bővíteni; a Python nem teszi meg automatikusan. A színváltoztatás nem módosítja az audit numerikus küszöbeit. A változó jóváhagyási politika esetén a képleteket, auditparamétereket és a színjelzést külön kell felülvizsgálni. Részletek: [README_TEMPLATES.md](README_TEMPLATES.md).
+## Melyik számot honnan veszi?
 
-## 9. Módszerállandók és szerkeszthető értékek
-
-Az alábbi cellák a `FICHIER DE MESU` lapra vonatkoznak, kivéve az utolsó sorban megadott grafikonlapokat.
+A címeket a `FICHIER DE MESU` lapon keresd, hacsak a táblázat másik lapot nem nevez meg. A módszer állandóit csak jóváhagyott módszerváltáskor módosítsd.
 
 | Jel / English | Cella | Alapérték | Szerep |
 | --- | --- | --- | --- |
@@ -387,7 +384,7 @@ Az alábbi cellák a `FICHIER DE MESU` lapra vonatkoznak, kivéve az utolsó sor
 | D4 / Upper range factor | D238, D284 | 2,57 | Felső terjedelemhatár-tényező |
 | Study spread multiplier | D239 | 6 | Modern tűrésarány szorzója |
 | d2 / Expected range factor | D240 | 1,693 | EMP újramérési szórás |
-| d3 / Range SD factor | D241 | 0,8884 | Terjedelem szórása; nem azonos D3-mal |
+| d3 / Range SD factor | D241 | 0,8884 | Terjedelem szórása. Nem azonos D3-mal |
 | H / EMP limit factor | D242, D282 | 2,38 | EMP operátorhatárok |
 | p, r, a / Parts, repetitions, appraisers | D243–245 | 10, 3, 3 | Mérési terv |
 | Control limit method | D281 | `A2/D3/D4` | Másik választható mód: `3 sigma` |
@@ -399,9 +396,7 @@ Az alábbi cellák a `FICHIER DE MESU` lapra vonatkoznak, kivéve az utolsó sor
 | Independent sample SD | F324-tól | üres | Opcionális független szórás |
 | Target Cpk | `GRAPHIQUES MSA!B2` / `Characteristic chart!B8` | 1,67 | Konfigurálható változatok célja |
 
-Az állandók módosítása dokumentált módszerválasztást igényel. A 10 × 3 × 3 tervet nem lehet pusztán a D243–245 cellák átírásával megváltoztatni. Az új R&R import törli a jellemzőnkénti opcionális TW, felbontás és független szórás bemeneteket; indokolt esetben ezeket újra meg kell adni. TW felülírás nem új termékspecifikáció.
-
-## 10. Gyakorlati értelmezés és számpélda
+## Nézzünk egy példát
 
 | Jelzés | Célszerű ellenőrzés |
 | --- | --- |
@@ -414,10 +409,10 @@ Az állandók módosítása dokumentált módszerválasztást igényel. A 10 × 
 | R kártya jelzése | Érintett operátor, darab, ismétlések és forrásértékek |
 | Azonos mérések | Felbontás, forrásadat, fizikai darabok |
 | Tűrésen kívüli érték | Jóváhagyott specifikáció, egység, termék és eredeti megfigyelés |
-| `_NA` jelölés | Alkalmazhatóság és műszer hiányjelzője; nem automatikus kizárás |
+| `_NA` jelölés | Alkalmazhatóság és műszer hiányjelzője. Nem automatikus kizárás |
 | Jó összevont Cpk, gyenge R&R | Külön gyártási vizsgálat és mérőrendszer-fejlesztés |
 
-### 10.1. Példa a magyar fix 6σ R&R BASE első jellemzőjéből
+### Példa a magyar fix 6σ R&R BASE első jellemzőjéből
 
 A `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` F oszlopának jellemzője `Q101_1_R`. A 100 hely numerikus adatai mellett LSL = 16, USL = 24, TW = 8. A 90 alapmérésből és a nyers 100 helyből a frissített audit az alábbiakat számította (kerekítve).
 
@@ -435,9 +430,9 @@ A `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` F oszlopának jellemzője `Q101_1_R`. A 1
 | Nyers átlag / mintaszórás | 20,3629 / 0,14211 |
 | Összevont index a célváltozat képletével (származtatva) | 8,5311 |
 
-A 14,70%-os tűrésarány a sablonban felülvizsgálandó, az audit < 10%-os alapkritériumával jelzést kap. A study arány és ndc gyenge megkülönböztetést mutat. A nagy összevont index nem teszi alkalmassá a mérőrendszert. A BASE mintaadatok fizikai eredete nincs igazolva; a számpélda nem mérési jóváhagyás.
+A 14,70%-os tűrésarány a sablonban felülvizsgálandó, az audit < 10%-os alapkritériumával jelzést kap. A study arány és ndc gyenge megkülönböztetést mutat. A nagy összevont index nem teszi alkalmassá a mérőrendszert. A BASE mintaadatok fizikai eredete nincs igazolva. A számpélda nem mérési jóváhagyás.
 
-## 11. Matematikai jelölések – EN / HU
+## Mit jelentenek a betűk a képletben?
 
 | Jel | English | Magyar |
 | --- | --- | --- |
@@ -466,19 +461,19 @@ A 14,70%-os tűrésarány a sablonban felülvizsgálandó, az audit < 10%-os ala
 | $\lfloor x\rfloor$, `INT` | Floor | Egészre lefelé kerekítés |
 | $\sqrt{x}$ | Square root | Négyzetgyök |
 
-A variancia a mérési egység négyzete; a szórás, átlag, terjedelem és a komponensek a mérési egységben értendők. Az indexek és arányok dimenzió nélküliek.
+Ha voltban mérsz, a szórás is voltban lesz, a variancia viszont V²-ben. Ezért fontos, hogy a kétféle arány közül melyiket nézed.
 
-## 12. Fájlok, import és audit
+## Fájlok és üzenetek
 
 | Rövidítés | English | Magyar / szerep |
 | --- | --- | --- |
-| DCL | Measurement log | Mérési napló; a betűszó feloldása nincs igazolva |
+| DCL | Measurement log | Mérési napló. A betűszó feloldása nincs igazolva |
 | FCT | Functional Test | Funkcionális teszt |
 | ICT | In-Circuit Test | Áramköri teszt |
 | LED | Light-Emitting Diode | Fénykibocsátó dióda |
 | CIE | Commission Internationale de l’Éclairage | Nemzetközi Világítástechnikai Bizottság, xy koordináták |
 | ID | Identifier | Azonosító |
-| GEREMI | Legacy identifier label | Megőrzött legacy mező; feloldása nem igazolt |
+| GEREMI | Legacy identifier label | Megőrzött legacy mező. Feloldása nem igazolt |
 | EN / HU | English / Hungarian | Angol / magyar |
 | A4 | A4 paper size | 210 × 297 mm |
 | BASE | Base template | Kiinduló munkafüzet |
@@ -508,7 +503,7 @@ A variancia a mérési egység négyzete; a szórás, átlag, terjedelem és a k
 | cache | Cached formula result | Excel képlet mentett eredménye |
 | action plan | Corrective action plan | Javító intézkedési terv |
 
-### 12.1. Import- és auditstátuszok
+### Import- és auditstátuszok
 
 | Importstátusz | Értelmezés |
 | --- | --- |
@@ -523,7 +518,7 @@ A variancia a mérési egység négyzete; a szórás, átlag, terjedelem és a k
 | `NO_NUMERIC_SPEC` | Nincs használható numerikus specifikáció |
 | `NUMERIC_CANDIDATE` | Feldolgozható, de nem jóváhagyott adat |
 
-A generátorok jellemzőeltérések esetén az `I`/`Y` (csak nyers adat), `S`/Enter (kihagyás), `N` (leállítás) döntéseket kínálhatják; `--characteristic-mismatch ask|include|skip` szabályozza a módot. Az `--ignore-gravir-identifier` csak az azonosító külön kezelésére szolgál. A `--strict-limits` szigorítja a nulla szélességű határok kezelését; az `--accept-inferred` nem engedély eltérő specifikációk összekeverésére. A részletes importfeltételeket az adott generátor útmutatója ismerteti.
+A generátorok jellemzőeltérések esetén az `I`/`Y` (csak nyers adat), `S`/Enter (kihagyás), `N` (leállítás) döntéseket kínálhatják; `--characteristic-mismatch ask|include|skip` szabályozza a módot. Az `--ignore-gravir-identifier` csak az azonosító külön kezelésére szolgál. A `--strict-limits` szigorítja a nulla szélességű határok kezelését. Az `--accept-inferred` nem engedély eltérő specifikációk összekeverésére. A részletes importfeltételeket az adott generátor útmutatója ismerteti.
 
 A hiányos R&R esetén `--allow-incomplete` mellett a sorszámozott `01.dcl`–`10.dcl` helyekkel tartható meg a darabpozíció. A `core_status` az alapmérések, a `supplementary_status` a kiegészítő helyek teljességét követi.
 
@@ -538,11 +533,11 @@ A hiányos R&R esetén `--allow-incomplete` mellett a sorszámozott `01.dcl`–`
 | `merged.txt`, `limits.txt` | Importált mérések és határok segédfájljai |
 | `output_multi_col.txt` | R&R mérési körök segédfájlja |
 
-### 12.2. A két mérési audit eltérő szerepe
+## Mire kérdez rá az audit?
 
-A `cpk_measurement_audit.py` külön `_SYNTHETIC_TEST_ONLY.xlsx` szoftverteszt-másolatot készíthet; a szimulált adatok a `SYNTHETIC TEST AUDIT` lapon vannak elkülönítve. Ezek nem helyettesíthetik a valódi méréseket, és nem használhatók termékfelszabadításra. A `--threshold` az audit küszöbe, a `--seed` és `--default-target` a tesztelés paraméterei, nem Excel-formázási beállítások.
+A Cpk próbáját a `SYNTHETIC TEST AUDIT` lapon, az R&R próbáját az `RR SYNTHETIC TEST` lapon találod. Mindkét program külön másolatot ment. A `--batch` egyszer kér határokat, a `--range` után rögtön beírhatod őket. R&R-nél százalékot, Cpk-nál indexértéket adj meg.
 
-A frissített `rr_measurement_audit.py` csak olvassa a forrásriportot. Minden implementált mutatót külön közöl; az elfogadási kritériummal rendelkező eltérésekhez, felülvizsgálati jelzésekhez és nem számítható eredményekhez intézkedést ajánl. Nem hoz létre szintetikus R&R munkafüzetet, és nem módosít eredeti mérést, tűrést, képletet vagy feltételes formázást.
+Az R&R ellenőrzésénél egy jellemzőhöz több jelzés is tartozhat. A „cache” az Excel által legutóbb elmentett szám. Ha hiányzik, nyisd meg a riportot Excelben, számoltasd újra és mentsd el.
 
 | R&R auditstátusz | Jelentés |
 | --- | --- |
@@ -557,8 +552,9 @@ A frissített `rr_measurement_audit.py` csak olvassa a forrásriportot. Minden i
 | `MISSING_OR_NONNUMERIC` | Nem ellenőrizhető mentett numerikus eredmény |
 | `NOT_CHECKED` | Nem történt numerikus cache-összehasonlítás |
 | `PLANNED` / `DEFERRED` | Tervezett / elhalasztott felhasználói intézkedés |
-
-Az első hat státusz a mutató auditállapota, a következő négy a cache-ellenőrzés állapota, az utolsó pár az intézkedési döntés. Egy jellemző több egymással összefüggő jelzést is kaphat. Ez nem jelenti azt, hogy az eredeti mérési értékeket át kell írni.
+| `UNREVIEWED` | Ezt a jelzést még nem nézted át. |
+| `SYNTHETIC_VALIDATED` | A próbaadatból visszaszámolt mutató belefér a kért tartományba. |
+| `NO_VALID_SAMPLE` | Nem sikerült megfelelő próbasort készíteni. |
 
 | R&R auditkritérium | Alapbeállítás |
 | --- | --- |
@@ -569,11 +565,9 @@ Az első hat státusz a mutató auditállapota, a következő négy a cache-elle
 | R UCL / LCL átlépések, EMP operátorjelzések | 0 |
 | X̄ határon túli arány | ≥ D285 (50% alapból) |
 | Tűrésen kívüli alapmérés | 0, értelmezhető specifikációval |
-| DR / SICC | Opcionális küszöb; alapból diagnosztikai értékelés |
+| DR / SICC | Opcionális küszöb. Alapból diagnosztikai értékelés |
 | Összevont cél-Cpk | ≥ B2, csak a konfigurálható R&R változatokban |
 | Teljesség | 90 véges, numerikus, nem képletből származó alapmérés |
-
-További határátlépések, köztes statisztikák és PV adatok saját státusszal szerepelnek; nem mindegyikhez létezik önálló elfogadási határ. A teljes kritérium- és kapcsolólista a [README_RANDR.md](README_RANDR.md) dokumentumban található.
 
 ```powershell
 python rr_measurement_audit.py RR_123.xlsx
@@ -581,26 +575,13 @@ python rr_measurement_audit.py RR_123hu.xlsx --non-interactive
 python rr_measurement_audit.py RR_123.xlsx --max-rr 10 --min-ndc 5
 ```
 
-Az `--min-dr` és `--min-sicc` opcionális; `--output-dir` a kimeneti hely, `--list-only` csak fájlfelsorolás. Az auditküszöb módosítása nem változtatja az Excel minősítő képleteit vagy a CF-szabályokat.
-
-| CSV | Tartalom |
+| Kimenet | Tartalom |
 | --- | --- |
+| `<riport>_AUDITED.xlsx` | Másolat új `RR AUDIT` lappal. A jelzéseket, javaslatokat és döntéseket tartalmazza. |
 | `<riport>_FULL_AUDIT.csv` | Minden értékelt mutató, cella, kritérium, státusz, intézkedésjavaslat és cache-adat |
 | `<riport>_FLAGS.csv` | FLAG / REVIEW / UNDEFINED jelzések |
 | `<riport>_ACTION_PLAN.csv` | A felhasználó által kiválasztott intézkedések |
 
-Jellemzőnként `a` az összes javaslat felvétele a tervbe, `s` az összes halasztása, Enter az egyedi áttekintés, `q` a kérdések lezárása. Egyedi döntéskor Enter elfogadás, `s` halasztás, `c` saját intézkedés, `q` lezárás. A nem interaktív mód nem készít intézkedési tervet. A terv nem igazolja az intézkedés elvégzését vagy a mérőrendszer jóváhagyását. A tényleges eltérést a mérési folyamatban kell kivizsgálni, szükség esetén dokumentáltan újramérni.
+A `--non-interactive` nem készít intézkedési tervet. Egy felvett teendő még nyitott feladat. A kivizsgálás eredményét és az esetleges újramérést külön dokumentáld.
 
-## 13. Ellenőrzés és korlátok
-
-A leírás a frissített helyi generátorok, audit, dokumentáció és hét BASE fájl együttes verziójára vonatkozik. A 10.1. példát az audit újrafuttatásával ellenőriztük; a magyar fix R&R BASE 6956 rendelkezésre álló numerikus cache-értéke egyezett az audit számításával. Ez nem teljes Excel-validáció. A hiányzó cache nem tekinthető igazolt egyezésnek; a riportot Excelben újra kell számolni és menteni.
-
-A négy R&R BASE-ban jelenleg 55 definiált névből 54 tartalmaz `#REF!` hivatkozást. Ez megőrzött legacy probléma, nem a feltételes formázás módosításának eredménye. Az Excel Névkezelőjében külön vizsgálandó a tényleges használat; nem állítható pusztán ebből, hogy minden számítás hibás. A legacy fejléc- és recap-azonosítókat nyomtatás előtt ellenőrizni kell. Az Excel munkalapneveket, a `CpkSource` táblanevet és a választócellákat ne nevezzük át a kapcsolódó képletek és import ellenőrzése nélkül.
-
-A teljes DCL-import, Excel megjelenítés, nagy riportok és nyomtatás integrált tesztje külön szükséges. Ez a dokumentum nem módosít munkafüzetet vagy Python-kódot. A repository távoli állományainak felülírása és az együtt telepített verzió ellenőrzése a telepítés része.
-
-Forrásfájlok: [Cpk generátor](cpkmain.py) · [R&R generátor](rrmain.py) · [R&R elrendezés](rr_layout.py) · [Tűréspolitika](tolerance_policy.py) · [Konfiguráció](tolerance_config.json) · [Cpk audit](cpk_measurement_audit.py) · [R&R audit](rr_measurement_audit.py)
-
----
-
-[Főoldal](README.md) · [Cpk – 101](README_CPK.md) · [Gage R&R – 101](README_RANDR.md) · [Excel-sablonok](README_TEMPLATES.md) · [Wide export](README_WIDE_EXPORT.md) · [Kézikönyv](MANUAL.md)
+[Főoldal](README.md) · [Kézikönyv](MANUAL.md) · [Még nyitott kérdések](TODO.md)

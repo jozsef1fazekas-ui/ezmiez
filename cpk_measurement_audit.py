@@ -53,6 +53,97 @@ def precision_note(cells, digits):
             "format(s): " + ", ".join(f"{fmt} ({n} cells)" for fmt, n in formats.items()))
 
 
+def batch_options(parser):
+    parser.add_argument("--batch", action="store_true",
+                        help="Process all eligible characteristics and reports. Ask once for bounds if omitted.")
+    parser.add_argument("--range", "--batch-range", dest="band", nargs=2, metavar=("LOW", "HIGH"),
+                        help="Synthetic output interval. Implies --batch. Input acceptance limits stay unchanged.")
+
+
+def read_band(parser, args, percent=False):
+    if len(sys.argv) == 1 and sys.stdin is not None and sys.stdin.isatty():
+        try:
+            choice = input("Enter = normal audit | B = batch synthetic tests | Q = quit: ").strip().lower()
+        except (KeyboardInterrupt, EOFError):
+            parser.exit(0)
+        if choice in ("q","quit"):
+            parser.exit(0)
+        if choice not in ("", "b", "batch"):
+            parser.error("Choose Enter, B or Q.")
+        args.batch = bool(choice)
+    if args.list_only or (not args.batch and args.band is None):
+        return
+    args.batch = True
+    bounds = args.band
+    if bounds is None:
+        try:
+            unit = "GRR percentage (e.g. 5 9)" if percent else "Cpk index (e.g. 1.70 2.00)"
+            bounds = input(f"SYNTHETIC TEST ONLY | {unit}, minimum and maximum: ").split()
+        except (EOFError, KeyboardInterrupt):
+            parser.error("Supply --range LOW HIGH for unattended batch mode.")
+    try:
+        def parse(text):
+            text = text.strip().replace(",", ".")
+            return float(text.removesuffix("%") if percent else text)
+        low, high = map(parse, bounds)
+    except ValueError:
+        parser.error("Enter two numeric bounds separated by a space.")
+    if not (math.isfinite(low) and math.isfinite(high) and 0 < low < high):
+        parser.error("Use finite positive bounds with LOW < HIGH.")
+    args.band = low, high
+
+
+def batch_targets(count, band, rng):
+    """Shuffle evenly distributed random targets across the requested interval."""
+    low, high = band
+    aims = [low + (high-low)*((i+rng.uniform(.15,.85))/count) for i in range(count)]
+    rng.shuffle(aims)
+    return aims
+
+
+def batch_rng(seed, digest):
+    # A single run seed remains reproducible without repeating the sequence across inputs.
+    return random.Random(f"{seed}:{digest}")
+
+
+def batch_sample(values, lo, hi, digits, band, aim, rng):
+    """Accept only rounded samples whose independently computed Cpk lies in band."""
+    low, high = band
+    step = 10.0 ** (-digits)
+    if lo is not None and hi is not None and hi-lo < step:
+        return None
+    best = None
+    for attempt in range(80):
+        if lo is not None and hi is not None:
+            center = lo + (hi-lo)*rng.uniform(.40, .60)
+            margin = min(center-lo, hi-center)
+        else:
+            bound = lo if lo is not None else hi
+            margin = max(abs(st.mean(values)-bound), st.stdev(values), 10*step)*rng.uniform(.8, 1.2)
+            center = bound+margin if lo is not None else bound-margin
+        target = aim if attempt < 20 else rng.uniform(low, high)
+        z = [rng.gauss(0, 1) if attempt < 10 else rng.uniform(-1, 1) for _ in values]
+        mean, sd = st.mean(z), st.stdev(z)
+        if not sd:
+            continue
+        scale = margin / (3*target) / sd
+        if not math.isfinite(scale):
+            continue
+        sample_values = [stored_round(center + (x-mean)*scale, digits) for x in z]
+        if not all(map(math.isfinite, sample_values)):
+            continue
+        if (lo is not None and min(sample_values)<lo) or (hi is not None and max(sample_values)>hi):
+            continue
+        achieved = capability(sample_values, lo, hi)
+        if achieved is None or not low <= achieved <= high:
+            continue
+        if best is None or abs(achieved-aim) < abs(best[0]-aim):
+            best = achieved, sample_values
+        if abs(achieved-aim) <= (high-low)*.01:
+            break
+    return best
+
+
 def args_for(description):
     p = argparse.ArgumentParser(description=description)
     p.add_argument("input", nargs="?", type=Path,
@@ -60,6 +151,7 @@ def args_for(description):
     p.add_argument("--list-only", action="store_true", help="List matching original reports without writing workbooks.")
     p.add_argument("--output-dir", type=Path, help="Output directory (preserve subfolders in batch mode)")
     p.add_argument("--seed", type=int, default=None, help="Reproduce a synthetic run; default is a fresh random seed.")
+    batch_options(p)
     return p
 
 
@@ -77,8 +169,8 @@ def matches_report(path):
 
 def discover_reports(root):
     if root.is_file():
-        if not eligible_file(root):
-            raise ValueError("Expected an original .xlsx report, not a temporary or synthetic copy.")
+        if root.suffix.lower() != ".xlsx" or root.name.startswith("~$") or root.is_symlink():
+            raise ValueError("Expected an .xlsx report.")
         return [root]
     if not root.is_dir():
         raise ValueError(f"Not a file or directory: {root}")
@@ -122,12 +214,14 @@ def run_batch(args):
     if args.list_only or not sources:
         return 0
     print("Audit and simulated data are stored on the extra sheet only. Original reports will not be modified.")
+    if args.batch and args.seed is None:
+        args.seed = secrets.randbits(64)
     counts = Counter()
     failures = []
     for i, source in enumerate(sources, 1):
         print(f"\n=== Report {i}/{len(sources)}: {source} ===")
         try:
-            if root.is_dir():
+            if root.is_dir() and not args.batch:
                 while True:
                     choice = input("Process this report? [Enter/skip/quit]: ").strip().casefold()
                     if choice in ("", "y", "yes", "skip", "quit", "q"):
@@ -220,12 +314,12 @@ def add_override(ct, part, content):
         child(ct, _CT, "Override", {"PartName": "/" + part, "ContentType": content})
 
 
-def audit_xml(records, headers, seed, lineage, source_digest):
+def audit_xml(records, headers, seed, lineage, source_digest, description=None):
     sheet = ET.Element(q(_X, "worksheet"), nsmap={None: _X})
     rows = [[BANNER],
             ["Original report sheets are unchanged. Only this worksheet contains audit and simulated values.",
              f"Random seed: {seed} | Source SHA-256: {source_digest}"],
-            ["Original Cpk is calculated from stored readings. Simulated Cpk is a test result, not a product approval."],
+            [description or "Original Cpk is calculated from stored readings. Simulated Cpk is a test result, not a product approval."],
             headers, *records]
     summary_end = len(rows)
     rows += [[], ["CELL-LEVEL TRACEABILITY — SYNTHETIC TEST ONLY"],
@@ -268,10 +362,14 @@ def audit_xml(records, headers, seed, lineage, source_digest):
 
 
 def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source, lineage=()):
-    if any(s.casefold() == AUDIT_TITLE.casefold() for s in wb.sheetnames):
-        raise ValueError("Input already appears to be a synthetic test workbook.")
+    return append_summary(source, dest, wb._audit_source_digest, AUDIT_TITLE,
+                          audit_xml(records, headers, seed, lineage, wb._audit_source_digest))
+
+
+def append_summary(source, dest, expected_digest, title, worksheet):
+    """Append one isolated summary. Keep all existing worksheet parts intact."""
     source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    if source_digest != getattr(wb, "_audit_source_digest", source_digest):
+    if source_digest != expected_digest:
         raise RuntimeError("Source workbook changed while being audited; no copy generated.")
     with zipfile.ZipFile(source) as original:
         names = set(original.namelist())
@@ -285,17 +383,20 @@ def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source, lin
         sheets = book.find(q(_X, "sheets"))
         if sheets is None or not len(sheets):
             raise ValueError("Missing workbook sheet registration.")
-        if any(sh.get("name", "").casefold() == AUDIT_TITLE.casefold() for sh in sheets):
-            raise ValueError("Audit worksheet already exists.")
+        used = {sh.get("name", "").casefold() for sh in sheets}
+        base, number = title, 1
+        while title.casefold() in used:
+            number += 1
+            title = f"{base} {number}"
         idx = 1
-        while f"xl/worksheets/syntheticAudit{idx}.xml" in names:
+        while f"xl/worksheets/auditSummary{idx}.xml" in names:
             idx += 1
-        auditpart = f"xl/worksheets/syntheticAudit{idx}.xml"
+        auditpart = f"xl/worksheets/auditSummary{idx}.xml"
         rid = add_rel(rels, "worksheet", wpart, auditpart)
         sheetid = max(int(sh.get("sheetId")) for sh in sheets) + 1
-        child(sheets, _X, "sheet", {"name": AUDIT_TITLE, "sheetId": str(sheetid), q(_R, "id"): rid})
+        child(sheets, _X, "sheet", {"name": title, "sheetId": str(sheetid), q(_R, "id"): rid})
         add_override(ct, auditpart, "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
-        parts = {auditpart: audit_xml(records, headers, seed, lineage, source_digest),
+        parts = {auditpart: worksheet,
                  wpart: xml_bytes(book), wrp: xml_bytes(rels),
                  "[Content_Types].xml": xml_bytes(ct)}
         # Keep the existing source metadata and settings as well. The output
@@ -316,6 +417,7 @@ def marked_copy(wb, measurement_sheet, records, headers, dest, seed, source, lin
         dest.unlink(missing_ok=True)
         raise RuntimeError("Source workbook changed during copying; output discarded.")
 
+    return title
 
 def capability(values, lo, hi):
     if len(values) < 2 or (lo is None and hi is None) or (lo is not None and hi is not None and hi <= lo):
@@ -403,8 +505,6 @@ def process_report(args, source, dest):
     raw = None
     try:
         wb._audit_source_digest = source_digest
-        if any(s.casefold() == AUDIT_TITLE.casefold() for s in wb.sheetnames):
-            raise ValueError("Input is already a synthetic test workbook.")
         raw = load_workbook(source, read_only=True, data_only=True)
         candidates = [s for s in wb.worksheets if "CpkSource" in s.tables
                       and s.tables["CpkSource"].ref == "M1:N2"
@@ -461,6 +561,25 @@ def process_report(args, source, dest):
         raw.close()
         raw = None
         print(f"Found {len(jobs)} deviating characteristics of {len(records)}.")
+        if args.batch:
+            rng = batch_rng(seed, source_digest)
+            aims = batch_targets(len(jobs), args.band, rng)
+            low, high = args.band
+            for (rec, indices, vals, lo, hi), aim in zip(jobs, aims):
+                digits = resolution(vals)
+                result = batch_sample(vals, lo, hi, digits, args.band, aim, rng)
+                rec[4] = aim
+                rec[7] += f"; synthetic Cpk range [{low}, {high}]; {digits} decimal places"
+                if result is None:
+                    rec[6] = "NO_VALID_SAMPLE"
+                    rec[7] += "; no in-range sample found at source precision"
+                    continue
+                achieved, generated = result
+                rec[5:7] = achieved, "SYNTHETIC_VALIDATED"
+                for c, old, value in zip(indices, vals, generated):
+                    lineage.append([ws.title, f"{get_column_letter(c)}{rec[1]}", old, value,
+                                    f"SYNTHETIC TEST ONLY. Cpk [{low}, {high}]; {rec[0]}"])
+            jobs.clear()
         for i, (rec, indices, vals, lo, hi) in enumerate(jobs, 1):
             name, row, span, original = rec[:4]
             digits = resolution(vals)
@@ -490,10 +609,18 @@ def process_report(args, source, dest):
                 break
         if not records:
             raise ValueError("No characteristics found.")
-        marked_copy(wb, ws, records, HEADERS, dest, seed, source, lineage)
+        if args.batch:
+            headers = HEADERS.copy()
+            headers[4] = "Random aim"
+            description = (f"Synthetic Cpk interval [{low}, {high}]. Original Cpk below {threshold:g} only. "
+                           "PASS rows use original data. Validation checks the requested interval only.")
+            title = append_summary(source, dest, source_digest, AUDIT_TITLE,
+                                   audit_xml(records, headers, seed, lineage, source_digest, description))
+        else:
+            title = marked_copy(wb, ws, records, HEADERS, dest, seed, source, lineage)
         print("\nResult:", dict(Counter(r[6] for r in records)))
         print("Audit copy:", dest)
-        print(f"Original report sheets unchanged. Open {AUDIT_TITLE!r} for audit results and simulated values.")
+        print(f"Original report sheets unchanged. Open {title!r} for audit results and simulated values.")
     finally:
         if raw is not None:
             raw.close()
@@ -508,6 +635,9 @@ def main():
     args = parser.parse_args()
     if not all(x is None or (math.isfinite(x) and x > 0) for x in (args.threshold, args.default_target)):
         parser.error("Threshold and default target must be positive finite values.")
+    read_band(parser, args)
+    if args.batch and args.default_target is not None:
+        parser.error("--default-target is for individual prompts only.")
     return run_batch(args)
 
 

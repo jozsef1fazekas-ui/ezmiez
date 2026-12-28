@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Read-only full metric audit for four MSA4/EMP RR templates. Python 3.10+.
-Install openpyxl. Outputs metric-level CSV and optional reviewed action plan.
+"""Source-preserving metric audit for four MSA4/EMP RR templates. Python 3.10+.
+Install openpyxl and lxml. Keep cpk_measurement_audit.py alongside this script.
+Outputs metric CSV files, a workbook copy with a new summary and an optional action plan.
 Does not alter measurements, formulas, limits or source workbook.
 """
 import argparse, csv, math, statistics as st
@@ -8,6 +9,19 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
+
+import hashlib
+from io import BytesIO
+from zipfile import ZipFile, BadZipFile
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+import secrets
+from tempfile import TemporaryDirectory
+from cpk_measurement_audit import (
+    append_summary, audit_xml, batch_options, batch_rng, batch_targets,
+    read_band, resolution as decimal_places, stored_round,
+)
 
 SHEET='FICHIER DE MESU'
 
@@ -21,6 +35,169 @@ def divide(a,b): return a/b if b is not None and b>0 else None
 def nearest(mean,lo,hi):
     return min([d for d in (mean-lo if lo is not None else None,hi-mean if hi is not None else None) if d is not None],default=None) if mean is not None else None
 
+BASIS = {"tolerance": "GRR tolerance %", "study": "GRR study %",
+         "legacy": "Legacy GRR tolerance %"}
+
+
+def rr_score(values, k, basis, width):
+    """Recalculate the selected metric from all 90 rounded test observations."""
+    groups = [values[o*30+p:o*30+p+30:10] for o in range(3) for p in range(10)]
+    means = [st.mean(g) for g in groups]
+    operators = [st.mean(means[o:o+10]) for o in (0,10,20)]
+    rbar = st.mean(max(g)-min(g) for g in groups)
+    legacy = basis == "legacy"
+    ev = rbar * (3.05 if legacy else k[233])
+    av = math.sqrt(max(0, ((max(operators)-min(operators)) *
+                           (2.7 if legacy else k[234]))**2 - ev**2/30))
+    grr = math.hypot(ev, av)
+    if basis == "study":
+        parts = [st.mean(means[p::10]) for p in range(10)]
+        pv = (max(parts)-min(parts))*k[235]
+        return pct(grr, math.hypot(grr, pv))
+    return pct(grr if legacy else k[239]*grr, width)
+
+
+def rr_sample(core, original, k, basis, width, band, aim, rng, increment):
+    """Scale deviations within each part. Keep the 10 part identities and trial order."""
+    centers = [st.mean(core[p::10]) for p in range(10)]
+    digits = decimal_places(core)
+    low, high = band
+    best = None
+    if basis == "study" and (original >= 100 or min(centers) == max(centers)):
+        return None  # Cannot create discrimination from zero part spread.
+    for attempt in range(36):
+        target = aim if not attempt else rng.uniform(low, high)
+        scale = target / original
+        if basis == "study":
+            scale *= math.sqrt((100-original)*(100+original)/((100-target)*(100+target)))
+        values = []
+        for i, x in enumerate(core):
+            center = centers[i%10]
+            v = center + (x-center)*scale
+            if increment:
+                v = x + round((v-x)/increment)*increment
+            values.append(stored_round(v, digits))
+        if min(values) == max(values) or values == core:
+            continue
+        if increment and any(not math.isclose((v-x)/increment, round((v-x)/increment),
+                                              abs_tol=1e-6, rel_tol=0)
+                             for v,x in zip(values,core)):
+            continue
+        score = rr_score(values, k, basis, width)
+        if score is None or not low <= score <= high:
+            continue
+        if best is None or abs(score-aim) < abs(best[0]-aim):
+            best = score, values
+        if abs(score-aim) <= (high-low)*.01:
+            break
+    return best
+
+
+def simulate(a, k, cols, get, records, suppressed, bad_formula, digest):
+    metric = BASIS[a.basis]
+    scores = {r["column"]: r["value"] for r in records if r["metric"] == metric}
+    rng = batch_rng(a.seed, digest)
+    summary, jobs, trace = [], [], []
+    for c in cols:
+        letter = get_column_letter(c)
+        name, original = str(get(1,c)), scores.get(letter)
+        row = [name, letter, f"{letter}5:{letter}94", original, None, None, "NOT_EVALUABLE", metric]
+        summary.append(row)
+        core = [num(get(r,c)) for r in range(5,95)]
+        if c in suppressed or None in core or any(r<=94 for r in bad_formula[c]):
+            row[7] += " | Suppressed, missing or formula-valued inputs"
+            continue
+        if "_NA" in name.upper() or min(core)==max(core):
+            row[7] += " | Review applicability or constant readings"
+            continue
+        if original is None:
+            row[7] += " | Metric unavailable"
+            continue
+        if original < a.max_rr:
+            row[6] = "PASS"
+            continue
+        lo, hi = num(get(2,c)), num(get(3,c))
+        width = hi-lo if lo is not None and hi is not None and hi>lo else None
+        override, increment = num(get(288,c)), num(get(320,c))
+        if a.basis == "tolerance" and override and override>0:
+            width = override
+        if a.basis != "study" and not width:
+            row[7] += " | No approved tolerance width"
+            continue
+        if get(320,c) not in (None,"") and (increment is None or increment<=0):
+            row[7] += " | Verify resolution"
+            continue
+        jobs.append((row, core, width, increment))
+    low, high = a.band
+    for (row, core, width, increment), aim in zip(jobs, batch_targets(len(jobs), a.band, rng)):
+        row[4] = aim
+        result = rr_sample(core, row[3], k, a.basis, width, a.band, aim, rng, increment)
+        if result is None:
+            row[6] = "NO_VALID_SAMPLE"
+            row[7] += " | Check precision, part spread and requested interval"
+            continue
+        achieved, values = result
+        row[5:7] = achieved, "SYNTHETIC_VALIDATED"
+        for r,(old,new) in enumerate(zip(core, values),5):
+            trace.append([SHEET, f"{row[1]}{r}", old, new,
+                          f"SYNTHETIC TEST ONLY | {row[0]} | {metric} [{low}, {high}]"])
+    print("Synthetic test results:", dict(Counter(r[6] for r in summary)), "seed:", a.seed)
+    headers = ["Characteristic","Column","Core range","Original GRR %","Random aim %","Synthetic GRR %","Status","Notes"]
+    description = (f"{metric} >= {a.max_rr:g} only. Synthetic range [{low}, {high}] %. "
+                   "Validation applies to this metric only. Supplementary readings unchanged.")
+    return audit_xml(summary, headers, a.seed, trace, digest, description)
+
+
+def summary_copy(source, digest, destination, records, grouped, checks, method, target, actions, simulation=None):
+    """Write only a new worksheet, leaving the complete source package intact."""
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet("RR AUDIT")
+    sheet.freeze_panes = "C7"
+    for col, width in zip("ABCDEFGHIJ", [32, 22, 42, 18, 19, 34, 65, 18, 65, 50]):
+        sheet.column_dimensions[col].width = width
+
+    def add(values):
+        row = []
+        for value in values:
+            if isinstance(value, str):
+                cell = WriteOnlyCell(sheet, value=ILLEGAL_CHARACTERS_RE.sub(" ", value))
+                cell.data_type = "s"
+                value = cell
+            row.append(value)
+        sheet.append(row)
+
+    totals = Counter(r["status"] for r in records)
+    add(["Gage R&R audit", source.name, "SHA-256", digest])
+    add(["Method", method, "Capability target", target, "Signals", sum(map(len, grouped.values()))])
+    add([f"{key}  {totals[key]}" for key in ("PASS", "FLAG", "REVIEW", "UNDEFINED", "INFO", "N/A")])
+    add(["Excel cache checks", *[f"{k}  {checks[k]}" for k in ("matched", "mismatch", "unavailable")]])
+    add(["Full metric export", destination.with_name(destination.stem.removesuffix("_AUDITED") + "_FULL_AUDIT.csv").name])
+    add(["Characteristic", "Source", "Metric", "Status", "Value", "Criterion", "Recommended action",
+         "Decision", "Selected action", "Details"])
+    last = 6
+    for findings in grouped.values():
+        for r in findings:
+            decision, action = actions.get(id(r), ("UNREVIEWED", ""))
+            add([r[k] for k in ("characteristic", "cell", "metric", "status", "value", "criterion",
+                                 "recommended_action")] + [decision, action, r["detail"]])
+            last += 1
+    sheet.auto_filter.ref = f"A6:J{last}"
+    stream = BytesIO()
+    book.save(stream)
+    with ZipFile(stream) as package:
+        xml = package.read("xl/worksheets/sheet1.xml")
+    if simulation is None:
+        title = append_summary(source, destination, digest, "RR AUDIT", xml)
+    else:
+        with TemporaryDirectory(dir=destination.parent) as tmp:
+            stage = Path(tmp)/"rr_stage_audit.xlsx"
+            title = append_summary(source, stage, digest, "RR AUDIT", xml)
+            extra = append_summary(stage, destination, hashlib.sha256(stage.read_bytes()).hexdigest(),
+                                   "RR SYNTHETIC TEST", simulation)
+            title += " + " + extra
+    print(f"Audit copy: {destination} | {title}")
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('input',nargs='?',type=Path,default=Path.cwd(),help='Original report or folder (default: current folder)')
@@ -31,12 +208,21 @@ def main():
     p.add_argument('--min-dr',type=float,default=None,help='Optional independently approved DR review threshold')
     p.add_argument('--min-sicc',type=float,default=None,help='Optional independently approved SICC review threshold')
     p.add_argument('--non-interactive',action='store_true')
+    batch_options(p)
+    p.add_argument('--basis',choices=tuple(BASIS),default='tolerance',
+                   help='Batch selection and target basis: MSA4 tolerance (default), MSA4 study or legacy tolerance.')
+    p.add_argument('--seed',type=int,help='Reproduce batch targets for the same source and settings.')
     a=p.parse_args()
+    read_band(p,a,percent=True)
+    if a.band and a.basis == 'study' and a.band[1]>=100:
+        p.error('Study GRR requires an upper bound below 100%.')
+    if a.batch and a.seed is None:
+        a.seed=secrets.randbits(64)
     if not math.isfinite(a.max_rr) or not 0<a.max_rr<=100 or a.min_ndc<1: p.error('Invalid R&R/NDC limits')
     if a.min_dr is not None and (not math.isfinite(a.min_dr) or a.min_dr<0): p.error('Invalid DR threshold')
     if a.min_sicc is not None and (not math.isfinite(a.min_sicc) or a.min_sicc>1): p.error('Invalid SICC threshold')
     if a.input.is_dir():
-        sources=sorted(f for f in a.input.rglob('*.xlsx') if not f.name.casefold().startswith(('~$','base_','rr_stage_')) and not f.is_symlink() and not any(t in f.name.casefold() for t in ('synthetic_test','synthetic test','synthetic-test')) and any(t in f.stem.casefold() for t in ('rr','randr','r&r')))
+        sources=sorted(f for f in a.input.rglob('*.xlsx') if not f.name.casefold().startswith(('~$','base_','rr_stage_')) and '_audited' not in f.stem.casefold() and not f.is_symlink() and not any(t in f.name.casefold() for t in ('synthetic_test','synthetic test','synthetic-test')) and any(t in f.stem.casefold() for t in ('rr','randr','r&r')))
     else: sources=[a.input]
     if not sources: p.error('No original R&R reports found')
     if a.list_only:
@@ -45,13 +231,14 @@ def main():
     failed=False
     for source in sources:
         try: audit(source,a)
-        except (ValueError, KeyError, OSError) as exc: print(f'ERROR {source}: {exc}');failed=True
+        except (ValueError, KeyError, OSError, BadZipFile, RuntimeError) as exc: print(f'ERROR {source}: {exc}');failed=True
     return int(failed)
 
 def audit(source,a):
+    digest=hashlib.sha256(source.read_bytes()).hexdigest()
     wb=load_workbook(source,read_only=True,data_only=True)
     try:
-        if 'SYNTHETIC TEST AUDIT' in wb.sheetnames: raise ValueError('Use the original report, not a synthetic workbook')
+        # Prior audit tabs are never read as measurement evidence.
         if SHEET not in wb.sheetnames: raise ValueError('Measurement sheet missing')
         ws=wb[SHEET]; rows=list(ws.iter_rows(min_row=1,max_row=328,values_only=True))
         def get(r,c): return rows[r-1][c-1] if c<=len(rows[r-1]) else None
@@ -61,7 +248,7 @@ def audit(source,a):
         k={r:d(r) for r in (233,234,235,239,240,241,282,283,284,285,286,323)}
         if any(v is None or v<=0 for v in k.values()) or k[285]>1: raise ValueError('Invalid or uncached template constants')
         method=get(281,4)
-        if method not in ('ABERLINK','A2/D3/D4','3 sigma'): raise ValueError(f'Unknown control-chart method: {method}')
+        if method not in ('MSA4','ABERLINK','A2/D3/D4','3 sigma'): raise ValueError(f'Unknown control-chart method: {method}')
         factor_mode=method!='3 sigma'; target=None
         print(f'{source.name}: Xbar/R method = {"A2/D3/D4" if factor_mode else "3 sigma"}')
         # Only the configurable templates have the Cpk target block.
@@ -74,6 +261,8 @@ def audit(source,a):
         fw=load_workbook(source,read_only=True,data_only=False)
         try:
             bad_formula=defaultdict(list)
+            calculation_row = next(fw[SHEET].iter_rows(min_row=112,max_row=112,max_col=max(cols)))
+            suppressed = {c for c in cols if calculation_row[c-1].data_type != 'f'}
             for r,row in enumerate(fw[SHEET].iter_rows(min_row=5,max_row=104,max_col=max(cols)),5):
                 for c in cols:
                     if row[c-1].data_type=='f': bad_formula[c].append(r)
@@ -108,8 +297,24 @@ def audit(source,a):
             def low(row,label,value,limit,action): emit(row,label,value,'UNDEFINED' if value is None else 'FLAG' if value<limit else 'PASS',f'>= {limit:g}',action)
             def zero(row,label,value,action,detail='',na=False): emit(row,label,value,'N/A' if value is None and na else 'UNDEFINED' if value is None else 'FLAG' if value else 'PASS','= 0',action,detail)
             def info(row,label,value): emit(row,label,value,'INFO' if value is not None else 'N/A')
+            if c in suppressed:
+                emit('layout','Study calculations suppressed',None,'REVIEW','Confirm applicability',
+                     'Verify exclusion, metadata and the original report before calculating a study.',compare=False)
+                if bad_formula[c]:
+                    emit('input','Formula-valued input',len(bad_formula[c]),'FLAG','Literal observations only',
+                         'Recover verified original measurements.',str(bad_formula[c]),False)
+                continue
+            if get(264,5) and (target is None or target<=0):
+                emit('GRAPHIQUES MSA!B2','Capability target',target,'REVIEW','Positive approved target',
+                     'Verify the configured capability target and recalculate in Excel.',compare=False)
+            for row, bound in [(2,lo),(3,hi)]:
+                if bound is None and get(row,c) not in (None,''):
+                    emit(row,'Invalid specification limit',get(row,c),'FLAG','Numeric or blank',
+                         'Verify the approved engineering limits and units.',compare=False)
             if '_NA' in name.upper(): emit('name','Applicability marker',name,'REVIEW','Confirm applicability','Verify component applicability and instrument sentinel definitions; document exclusion only if authorized.',compare=False)
             if lo is not None and hi is not None and hi<=lo: emit('spec','Specification order',f'{lo}, {hi}','FLAG','USL > LSL','Verify against approved drawing / specification.',compare=False)
+            if lo is not None and hi is not None and hi<=lo:
+                lo=hi=None  # No valid engineering interval. Keep independent study results.
             for row,label,x in [(288,'Tolerance width override',override),(320,'Instrument resolution',resolution),(324,'Independent product SD',independent)]:
                 entered=get(row,c)
                 emit(row,label,x,'N/A' if entered in (None,'') else 'FLAG' if x is None or x<=0 else 'INFO','Optional positive numeric input','Verify approved value and units; do not infer from desired result.',compare=False)
@@ -132,9 +337,21 @@ def audit(source,a):
             zero(268 if get(264,5) else 'raw','Raw chart points outside limits',rawout,'Investigate recorded values and chart basis; verify process conditions.',','.join(f'{letter}{i+5}' for i,x in enumerate(v) if x is not None and u is not None and (x>u or x<l)),True)
             if get(264,5):
                 info(274,'Raw statistical UCL',rawmean+3*rawsd if rawsd is not None else None);info(275,'Raw statistical LCL',rawmean-3*rawsd if rawsd is not None else None)
+            # Partial evidence can show excursions even when no study statistic is valid.
+            for start, stop, label in ((0,90,'Available core'), (90,100,'Supplementary')):
+                if start == 0 and n == 90:
+                    continue
+                present = [i for i in range(start,stop) if v[i] is not None]
+                if not present or (lo is None and hi is None):
+                    continue
+                outside = [i for i in present if (lo is not None and v[i]<lo) or
+                           (hi is not None and v[i]>hi)]
+                zero(f'{letter}{start+5}:{letter}{stop+4}',label+' readings outside specification',
+                     len(outside),'Check the drawing, units and source readings. Investigate excursions without changing evidence.',
+                     ', '.join(f'{letter}{i+5}' for i in outside))
             if n!=90:
                 for row in list(range(117,159))+list(range(290,313))+[321,322,325,326]:
-                    emit(row,'Study result unavailable',None,'N/A','Complete 90-reading study first',compare=False)
+                    emit(row,get(row,5) or 'Study result unavailable',None,'N/A','Complete 90-reading study first',compare=False)
                 continue
             groups=[[core[o*30+t*10+p] for t in range(3)] for o in range(3) for p in range(10)]
             means=[st.mean(g) for g in groups]; ranges=[max(g)-min(g) for g in groups]
@@ -205,9 +422,12 @@ def audit(source,a):
                     else:high(ref,f'Legacy {label} tolerance %',ratio,a.max_rr,repeat if label=='EV' else repro if label=='AV' else general,lw is None)
             info('QS9000','Derived legacy study % (not template acceptance metric)',pct(lg,lt))
         # Write every metric, not just failures, before prompting.
-        out=a.output_dir or source.parent;out.mkdir(parents=True,exist_ok=True)
-        stem=source.stem; report=out/f'{stem}_FULL_AUDIT.csv'; plan=out/f'{stem}_ACTION_PLAN.csv'
-        if report.exists() or plan.exists():
+        out=a.output_dir or source.parent
+        if a.batch and a.output_dir and a.input.is_dir():
+            out=out/source.parent.relative_to(a.input)
+        out.mkdir(parents=True,exist_ok=True)
+        stem=source.stem + ("_SYNTHETIC_TEST_ONLY" if a.batch else ""); report=out/f'{stem}_FULL_AUDIT.csv'; plan=out/f'{stem}_ACTION_PLAN.csv'
+        if any((out/f'{stem}_{suffix}').exists() for suffix in ('FULL_AUDIT.csv','FLAGS.csv','ACTION_PLAN.csv','AUDITED.xlsx')):
             import time
             suffix=str(time.time_ns());report=out/f'{stem}_{suffix}_FULL_AUDIT.csv';plan=out/f'{stem}_{suffix}_ACTION_PLAN.csv'
         with report.open('w',encoding='utf-8-sig',newline='') as f:
@@ -221,11 +441,21 @@ def audit(source,a):
         print('Numeric cache comparisons:',dict(cache_checks))
         if cache_checks['unavailable']:
             print('WARNING: Missing/non-numeric Excel caches are not verified; open and recalculate in Excel to compare saved results.')
-        if a.non_interactive:return
+        actions={}
+        def finish():
+            dest=report.with_name(report.name[:-len('_FULL_AUDIT.csv')]+'_AUDITED.xlsx')
+            simulation = simulate(a,k,cols,get,records,suppressed,bad_formula,digest) if a.batch else None
+            summary_copy(source,digest,dest,records,grouped,cache_checks,method,target,actions,simulation)
+        if a.non_interactive or a.batch:
+            finish()
+            return
         print('Choose corrective actions for real measurements. No data will be altered. Enter = accept proposed action; s = skip; c = custom action; q = stop prompts and save plan.')
         with plan.open('w',encoding='utf-8-sig',newline='') as f:
             fields=['characteristic','column','cell','metric','value','status','criterion','recommended_action','detail','decision','user_action']
             writer=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore');writer.writeheader();stop=False
+            def record(r, decision, action):
+                actions[id(r)] = (decision, action)
+                writer.writerow(dict(r,decision=decision,user_action=action))
             for i,(c,rs) in enumerate(grouped.items(),1):
                 print(f'\n[{i}/{len(grouped)}] {rs[0]["characteristic"]} ({rs[0]["column"]}) — {len(rs)} signals')
                 for r in rs:print(f'  {r["cell"]} {r["metric"]}: {r["value"]} [{r["status"]}] {r["criterion"]}\n    Proposed: {r["recommended_action"]}\n    Detail: {r["detail"]}')
@@ -235,7 +465,7 @@ def audit(source,a):
                     if mode in ('a','s','','q'):break
                 if mode=='q':break
                 if mode in ('a','s'):
-                    for r in rs:writer.writerow(dict(r,decision='PLANNED' if mode=='a' else 'DEFERRED',user_action=r['recommended_action'] if mode=='a' else ''))
+                    for r in rs:record(r,'PLANNED' if mode=='a' else 'DEFERRED',r['recommended_action'] if mode=='a' else '')
                     f.flush();continue
                 for r in rs:
                     print(f'\n{r["metric"]}: {r["recommended_action"]}\n{r["detail"]}')
@@ -248,8 +478,13 @@ def audit(source,a):
                     if choice=='c':
                         try:action=input('Document corrective action: ').strip()
                         except (EOFError,KeyboardInterrupt):stop=True;break
-                    writer.writerow(dict(r,decision='DEFERRED' if choice=='s' else 'PLANNED',user_action=action));f.flush()
+                    record(r,'PLANNED' if action else 'DEFERRED',action);f.flush()
                 if stop:break
+            for findings in grouped.values():
+                for r in findings:
+                    if id(r) not in actions:
+                        record(r,'UNREVIEWED','')
+        finish()
         print(f'Action plan: {plan}. Original workbook unchanged.')
     finally: wb.close()
 
