@@ -1,26 +1,28 @@
-# Mit kell még ellenőrizni?
+# Mi van még hátra, mielőtt odaadjuk a többieknek?
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-A pipával jelölt próbákat már elvégeztük. A többi még hátravan. A [változásnaplóban](CHANGELOG.md) megtalálod a tízdarabos mérés és a kötegelt próba eredményeit.
+Ahol pipa van, azt már kipróbáltuk. Ahol üres a kocka, ott még van dolgunk. Hogy a tíz panelből meg a kötegelt próbából mi jött ki, azt a [változásnaplóban](CHANGELOG.md) találod.
 
 ## P0 – éles használat előtt
 
-### Már megfelelő jellemzők
+### Már jó az R&R, biztosan ehhez is kérsz próbát?
 
-- [x] Cpk- és R&R-riporttal is kipróbáltuk a kézi kiválasztást, a jóváhagyást és a megfelelő sorok kihagyását. Az összes értékelhető sorra indított próbánál is megjelent a jóváhagyási kérés a programban. Az eredeti munkalapok tartalma bájtra egyezett.
+- [x] A próbaeredmények listája és az összesítő 8 Cpk- és 51 R&R-sorral működött. Külön kipróbáltuk a formázott, üres és ismeretlen állapotokat is.
+
+- [x] Cpk-val és R&R-rel is kijelöltünk már megfelelő sorokat. Egyszer kértünk hozzájuk próbát, egyszer kihagytuk őket. Amikor az összes értékelhető sort választottuk, akkor is visszakérdezett a program. Az eredeti munkalapok bájtra egyeztek.
 - [x] A Cpk-próba megszakítása után az aktuális riporthoz nem készült eredmény. Az R&R-próba elvetette a rosszabb eredményt adó mintát.
-- [ ] Windows alatt nézd meg az új fejlécet és a gombokat nagyított betűkkel is. Próbáld ki az Entert, a megszakítást és a jóváhagyást két riporton egymás után. A gombok működését eddig képernyő nélkül teszteltük.
+- [ ] Windows alatt nagyítsd fel a betűket. Látszik még a fejléc meg az összes gomb? Adj hozzá két riportot. Az elsőnél Enterrel hagyd ki a megfelelőket, a másodiknál kérj hozzájuk próbát. Aztán indítsd újra, és szakítsd meg. Eddig a gombok mögötti kódot próbáltuk ki, képernyő nélkül.
 
-### A megfelelő fájlokat nyitja meg a program?
+### Biztos, hogy azt az Excelt nyitotta meg, amit tegnap javítottál?
 
 - [x] Mind a hét sablont ellenőriztük. A négy R&R-ben a régi és az MSA4 szerinti összesítő is megvan. A korábbi változattal közös munkalapokon egyeztek a cellaképletek és az ellenőrzött színezési szabályok.
-- [ ] Mielőtt bármit lecserélsz, tedd félre együtt a működő programokat, a sablonokat és a tűrésbeállításokat, hogy szükség esetén vissza tudj állni.
-- [ ] Egyeztesd, melyik három Cpk-sablont hagyták jóvá. Az összehasonlított példányokban a képletek egyeztek, de a fájlok tartalma nem volt teljesen azonos.
+- [ ] Mielőtt bármit felülírsz, rakd félre egyben a működő programokat, a bázisokat meg a tűrésbeállításokat. Ha vissza kell rakni a tegnapit, ne akkor kelljen kitalálni, melyik volt az.
+- [ ] Kérdezz rá, melyik három Cpk-bázist hagyták jóvá. A képletek az összehasonlított példányokban ugyanazok voltak, a fájlok viszont nem egyeztek meg teljesen.
 - [ ] A [hét sablont](README_TEMPLATES.md) az eredeti nevén készítsd elő a programokkal és a leírásokkal együtt. Az `rrmain.py` mellé kell az `rr_layout.py`. A két auditprogramot tartsd együtt. A `cpkmain.py` és az R&R ugyanazt a `tolerance_policy.py` és `tolerance_config.json` párost használja.
 - [ ] Ellenőrizd a NAS-on, a program mellett és a `templates` mappában talált példányokat. A menüben látott tényleges útvonalat írd fel. Nézd át a BAT-fájlokat, az ütemezett feladatokat és a régi kapcsolókat használó indítókat is.
 
-### Ugyanaz kerül az Excelbe, mint ami a DCL-ben van?
+### Nyiss meg egy .dcl-t meg mellé a kész Excelt. Ugyanaz van bennük?
 
 A teszthez külön mappát használj. Az éles mérések és a próbához készített adatok maradjanak külön.
 
@@ -87,13 +89,13 @@ Mind a négy R&R-sablonban 55 névből 54 tartalmaz `#REF!` hibát. Ez a régebb
 - [ ] Ellenőrizzük a tényleges Windows-ablakban az F1-et, az üresen hagyott mezőket, a két mentési módot és a kiugró értékek keresését. Nyissuk meg a kimeneteket Excelben is.
 - [ ] Egyeztessük a név alapján felismert csoportokat és a kiugró értékek jelzési határát a mérésért felelős kollégával. Az automatikus jelzés csak támpont.
 
-### Elindul azon a gépen is, ahol használni fogják?
+### Nálam elindult. És annál, aki használni fogja?
 
 - [x] Az ablakos program háttérfolyamatával mindkét vizsgálatnál végigmentünk az öt bemeneten. A Tracey és Wide Excel, a kijelölt DCL-ek, a DCL-mappa és a csoportosított mappa is adott riportot tesztadatokkal.
 - [x] Az ellenőrzés önmagában, közös tartománnyal és kijelölt jellemzőkkel is lefutott. A már ellenőrzött másolat újabb ellenőrzésekor a meglévő munkalapok XML-je változatlan maradt. Hibás fájlnál a következő riport feldolgozása folytatódott. A megszakítást és a két audit parancssori kötegelt módját is kipróbáltuk.
 - [x] A 860 soros mérés fix angol R&R-riportján az 5–9%-os MSA4 tűrésarány-próba 44 különböző eredményt adott 5,063% és 8,935% között, 42-es maggal. A program 778 megfelelő és 38 kihagyott vagy nem értékelhető sorhoz nem készített próbaadatot. Az eredeti fájl és a mérési lapok bájtra egyeztek. Ezek a próba számai, az eredeti mérés eredményét a változásnaplóban találod.
 - [x] A menüváltásokat és két tömeges kijelölést helyettesítő vezérlőkkel próbáltuk. Valódi ablakot ebben a környezetben nem tudtunk megnyitni.
-- [ ] Windows alatt futtasd a `python ezmiez_gui.py --build` parancsot, majd az elkészült programot próbáld ki konzol nélkül. Nézd meg a gombokat és a görgetést kis kijelzőn és nagyított betűkkel is. Próbáld ki a keresést, a Ctrl és Shift kijelölést, a közös és külön célokat, a saját teendőt és a megszakítást. Mindkét nyelvű sablonnal nyisd újra az elkészült riportot Excelben.
+- [ ] Windows alatt futtasd a `python gui.py --build` parancsot. Indítsd el az EXE-t konzol nélkül, kis kijelzőn, nagyított betűkkel is. Nyomj F1-et. El tudsz görgetni a 101 végéig? Keress rá a LED-ekre, jelölj ki többet Ctrl-lal meg Shift-tel. Próbálj ki közös és külön célokat, saját teendőt és megszakítást is. Magyar és angol bázissal is készíts riportot, majd nyisd meg újra Excelben.
 
 - [ ] A [kézikönyv](MANUAL.md) szerint építsd újra az érintett EXE-ket. Jegyezd fel a Windows, Excel, Python, openpyxl, lxml és PyInstaller verzióját.
 - [ ] Indítsd el az EXE mappájából, máshonnan, BAT-fájlból és hálózatról is. Próbálj ki szóközt, ékezetet, korlátozott írási jogot és megszakítást. Ellenőrizd a kilépési kódot, a hibaüzenetet, a sablon és a JSON tényleges helyét.
@@ -114,8 +116,8 @@ Mind a négy R&R-sablonban 55 névből 54 tartalmaz `#REF!` hibát. Ez a régebb
 - [ ] Rögzítsük a csomagverziókat, a fordítás lépéseit és a sablonok ellenőrzőösszegét.
 - [ ] Nézzük meg, mely régi elnevezésekre és külön tesztpéldákra van még szükség.
 
-## Mit írjak fel egy próbáról?
+## Mit írjak fel, hogy holnap is tudjuk, mi történt?
 
-A verziót, a sablon nevét és ellenőrzőösszegét, a bemenet személyes adatok nélküli azonosítóját, a tűrésbeállítást, a gép adatait, az elvárt és kapott eredményt, a döntést, a bizonyíték helyét és az esetleges hibajegyet. Az éles mérési adat maradjon a jóváhagyott helyen, nyilvános helyre ne kerüljön.
+A „nem jó” alapján holnap ugyanott leszünk, ahol ma. Írd fel, melyik gépen, melyik programverzióval, milyen tűrésbeállítással futtattad. Kell a bázis neve és ellenőrzőösszege, meg a bemenet azonosítója személyes adatok nélkül. Mit vártál, mi jött ki, mit döntöttetek? Hol van a bizonyíték, van-e hozzá hibajegy? Az éles mérés a jóváhagyott helyén maradjon, nyilvános helyre ne másold.
 
 Akkor kezdődhet az éles használat, ha minden P0-pontot igazoltunk vagy a felelős írásban indokolta a kivételt, a hét sablon és a programok ugyanahhoz a verzióhoz tartoznak, és vissza is tudunk állni az előzőre.

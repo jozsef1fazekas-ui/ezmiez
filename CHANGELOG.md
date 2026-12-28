@@ -1,12 +1,16 @@
-# Mit tud az első változat?
+# Mi változott? – 1.0
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-## Mi változott az ablakban?
+## Az ablak meg a 101
 
-Az új cím **cpk+rr ( és más bullshit)**. A felső sáv mérőskálát kapott. A sárga gombok mutatják, hogy éppen melyik feladaton dolgozol.
+Az **F1** alatt most ugyanabból indulunk ki, mint amikor valaki letesz eléd száz .dcl-t. Hány különböző panel volt? Az 5,2 ohmos ellenálláson végigszámoljuk, hogy lehet minden darab PASS, miközben a Cpk csak 0,67. Ha egy egész adag LED-hez kérsz próbát, arra is van példa.
 
-Most már megfelelő Cpk- és R&R-sorhoz is kérhetsz próbaadatot. Kijelölhetsz néhány sort, vagy bevonhatod az összes értékelhető jellemzőt. A program külön megmutatja, melyik érte már el a határt. Te döntesz, hogy ezekkel is folytatod-e. A jóváhagyás után is érvényesek a többi mutatóra vonatkozó ellenőrzések. Az eredeti mérések megmaradnak.
+Az ablak neve **cpk+rr ( és más bullshit)**. Fent a skála mellett a sárga gombokon látod, épp mit csinálsz.
+
+Ha az Excel formázott szövegként adta vissza, hogy PASS, azon eddig elakadhatott a próbaeredmények listája meg az összesítő. Most már ezt is beolvassuk. Üres cellánál „Ismeretlen állapot” jelenik meg.
+
+Ha a 8%-os R&R-re is kérnél próbaadatot, most már azt is kijelölheted. 10%-os határnál ez már jó, úgyhogy a program előbb megmutatja, melyik sorokról van szó. Eldöntöd, hogy ezeket is kéred-e, vagy menjen tovább a többivel. Ha a következő Excelben is van ilyen, annál megint megkérdezi. Az eredeti mérés megmarad.
 
 ## Mi segít az auditnál?
 
@@ -16,21 +20,21 @@ Most már megfelelő Cpk- és R&R-sorhoz is kérhetsz próbaadatot. Kijelölhets
 - A program jelzi a hasonló fényáramok, ellenállások és kapacitások közül kiugró Cpk- és R&R-értékeket. Az összehasonlítás az eredeti adatokat használja.
 - A kerekített próbát a többi védett mutatóval is összevetjük. Ha valamelyik rosszabb lenne, a program elveti a jelöltet. A [kézikönyvben](MANUAL.md) megtalálod a részleteket.
 
-## Egy ablakból indíthatod a riportot és az ellenőrzést
+## Egy helyről indul az egész
 
-Az [ezmiez_gui.py](ezmiez_gui.py) összefogja a Cpk és az R&R programjait. Kész Excel-riportot is hozzáadhatsz, vagy indulhatsz Tracey és Wide exportból, DCL-fájlokból, illetve előre rendezett mappákból. A [kézikönyvben](MANUAL.md) megtalálod az indítást és a Windowsos EXE elkészítését.
+A [gui.py](gui.py) és az [ezmiez_gui.py](ezmiez_gui.py) ebben a kiadásban ugyanazt tudja. Elég az egyiket elindítani. Ha már kész a riportod, mehet egyből az audit. Ha még csak a teszterből van meg az Excel, válassz Tracey vagy Wide exportot. A .dcl-eket ömlesztve és mappákba rendezve is odaadhatod neki. A [kézikönyvben](MANUAL.md) ott van az is, hogy lesz ebből Windows alatt EXE.
 
 - Egy céltartományt adhatsz az összes kijelölt riporthoz. Ha egy csoportnak más célt szeretnél, keress rá a jellemzőkre, jelöld ki őket, és egyszerre állítsd át a tartományukat. A mért és a próbához számolt eredmény egymás mellett látható.
 - Cpk-nál kérhetsz csak ellenőrzést is. R&R-nél egy táblában válaszolhatsz több jelzésre. Minden mutatónak megmarad a saját értékelése és teendője.
 - A két auditprogramot együtt frissítsd. A parancssori futtatás is megmaradt. A program külön mappába dolgozik, a színezést továbbra is az Excel kezeli.
 
-## Két R&R-összesítő
+## Miért van két összesítő az R&R-ben?
 
-Ugyanazt a jellemzőt most mindkét lapon ugyanabban a sorban találod. A `RECAPITULAT` a régi VALEO/QS9000 eredményt mutatja, a `RECAPITULAT MSA4` az MSA4 szerintit. A K oszlopban a tűrésarányt, az L-ben a hozzá tartozó minősítést keresd. A régi, egy összesítős fájlokat továbbra is használhatod.
+Ha eddig a `RECAPITULAT` lapon nézted a régi VALEO/QS9000 eredményt, ott is maradt. Lapozz át a `RECAPITULAT MSA4` fülre. Ugyanabban a sorban látod ugyanazt az alkatrészt, csak már az MSA4 szerint számolva. K-ban a tűrésarány, L-ben a minősítés. A régi, egyfüles összesítőt tartalmazó riportjaidat se kell kidobnod.
 
 ## Riportok ellenőrzése
 
-Egyetlen jellemzőnél több gond is lehet. Az R&R-audit minden alkalmazható mutatót külön vizsgál. Ha jelez, eldöntheted, hogy elfogadod a javasolt teendőt, sajátot írsz be, vagy későbbre hagyod a döntést. A teljes eredmény, a jelzések és az intézkedési terv külön CSV-be kerülnek. Ha kérdések nélkül indítod, nem készül intézkedési terv.
+Ha egy kondinál az EV is sok, meg az NDC is kevés, mindkettőről kapsz jelzést. Soronként eldöntheted, hogy jó-e a javasolt teendő, írsz helyette sajátot, vagy erre még alszol egyet. A teljes eredményt, a jelzéseket és az intézkedési tervet külön CSV-kben találod. Ha kérdések nélkül indítod, intézkedési terv nem készül.
 
 Az összesítést az új másolat `RR AUDIT` lapján találod. Ha egy már ellenőrzött fájllal folytatnád, add meg a teljes nevét. Mindkét audit újabb másolatot ment, új lappal. A korábbi lapok és a mért adatok megmaradnak.
 
@@ -48,7 +52,7 @@ Az új R&R-sablonokban az MSA4 elnevezést használjuk. Az audit a korábbi ripo
 
 ### Mi jött ki a tíz darab méréséből?
 
-A száz fájlban tíz különböző darabazonosító szerepelt, minden körben azonos sorrendben. A 860 sorból egy GRAVIR-azonosító, 859 számszerű jellemző. A 37 `_NA` jelölésű sor benne maradt az elemzésben. Ezek alkalmazhatóságát még ellenőrizni kell.
+Megszámoltuk a gyári számokat is. Száz fájl, tíz különböző darab, minden körben ugyanabban a sorrendben. A 860 sorból egy a GRAVIR-azonosító, maradt 859 számszerű jellemző. Köztük van a 37 darab `_NA` jelölésű is. Hogy melyik vonatkozik tényleg erre a termékre, azt még meg kell nézni.
 
 | Mit néztünk? | 10% alatt | 10% ≤ eredmény < 30% | Legalább 30% | Nem volt változás |
 | --- | ---: | ---: | ---: | ---: |

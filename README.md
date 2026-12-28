@@ -1,8 +1,8 @@
-# Van egy mappányi DCL-em. Mihez kezdjek vele?
+# Olvass el, mielőtt ráengeded az egészet a mappára
 
 **Ezmiez 1.0** · [Kézikönyv](MANUAL.md) · [Változások](CHANGELOG.md) · [Teendők](TODO.md)
 
-Az első kérdés az, hogy **hány különböző darabot mértél**. Ha száz fájlod van, az még simán lehet tíz darab tízszer lemérve. Az Excel mindkettőt be tudja olvasni. Azt viszont te tudod, hogy mi történt a gépnél.
+Kaptál száz .dcl-t, hogy „ebből kéne egy Cpk”. Oké, hány panelt mértetek? Százat? Akkor jó helyen jársz. Tízet, mindegyiket tízszer? Akkor van egy egész szép adag adatod egy R&R-hez. A száz fájl mindkét esetben megvan, úgyhogy a fájlokat megszámolni speciel tök fölösleges, ha közben fogalmunk sincs, mit mértek.
 
 | Mit csináltál? | Mire vagy kíváncsi? | Ezzel kezdd |
 | --- | --- | --- |
@@ -11,15 +11,16 @@ Az első kérdés az, hogy **hány különböző darabot mértél**. Ha száz f�
 | Egy Excelben van az összes mérés, soronként egy futás. | Hogyan lesz ebből darabonként és mérésenként egy DCL? | [Wide / HVCH](README_WIDE_EXPORT.md) |
 | Kaptál egy kész riportot. | Hol keresd az eltérést, és mit ellenőrizz a gépnél? | [Gyakorlati útmutató](MANUAL.md) |
 
-## Inkább kattintanál?
+## Hol a francban van az indítógomb?
 
-Az ablakban az **F1** vagy a **101 • Súgó** gomb mutatja meg az első lépéseket. Indításkor eldöntheted, hogy a riport másolatában kérsz új lapot, vagy külön Excelben az összesítőt. Az NDC és a többi külön határ kihagyható. A **Kiugró értékek** táblán azok a mért eredmények láthatók, amelyek szokatlanul magasak a hasonló jellemzőkhöz képest.
+Indítsd el a [gui.py](gui.py) fájlt vagy az `Ezmiez.exe`-t. Ha a **cpk+rr ( és más bullshit)** feliratot látod, megérkeztél. **F1** vagy **101 • Súgó**, ha gyorsan végigmennél egy példán.
 
-Indítsd el az [ezmiez_gui.py](ezmiez_gui.py) fájlt vagy az elkészült `Ezmiez.exe` programot. Az **Új riport** alatt választhatsz Tracey vagy Wide Excelt, DCL-fájlokat és mappákat. Ha kész a riportod, az **Excel ellenőrzése** gombbal kezdd.
+- Van már Cpk- vagy R&R-Exceled? **Excel ellenőrzése**. Eldöntheted, hogy a másolat végén egy új fülre kéred az összesítőt, vagy külön Excelbe. Ha külön NDC-határt senki nem írt elő, nyugodtan hagyd üresen.
+- A teszterből jött egy Excel, vagy ömlesztve kaptad a .dcl-eket? **Új riport**. Itt találod a Tracey és a Wide exportot, a fájlokat meg az előre szétpakolt mappákat is.
 
-Az ablak címe **cpk+rr ( és más bullshit)**. Az új menühöz az `ezmiez_gui.py`, a `cpk_measurement_audit.py` és az `rr_measurement_audit.py` fájlt együtt frissítsd.
+Az [ezmiez_gui.py](ezmiez_gui.py) néven is ugyanezt az ablakot kapod ezzel a kiadással. Elég az egyiket elindítani. A `cpk_measurement_audit.py` és az `rr_measurement_audit.py` legyen mellette.
 
-A **Csak ellenőrzés** az alapbeállítás. Ha próbaadatot is kérsz, válaszd a **Csak az eltérők**, a **Kézi kiválasztás** vagy a **Minden értékelhető sor** módot. Ha már megfelelő jellemzőt is bevonsz, a program előbb rákérdez. A próbaadatokat külön munkalapon találod. A [kézikönyvben](MANUAL.md) végigmegyünk egy példán.
+Elsőre **Csak ellenőrzés**. Ha az öt egyforma ellenállásból négynek 2 körül van a Cpk-ja, az ötödiknek meg 9, a **Kiugró értékek** táblán nézz rá, mi a csuda történt az ötödikkel. Ha próbaadat is kell, a [kézikönyvben](MANUAL.md) ott van, hogyan kérhetsz egy egész csoportra egyszerre. Az eredeti méréseid megmaradnak.
 
 ## Ha most indítod először
 
@@ -29,10 +30,10 @@ A példákhoz nyiss egy PowerShellt a programok mappájában. Python 3.10 vagy �
 python -m pip install openpyxl pandas lxml
 ```
 
-Az ablakos programot így indíthatod a források mappájából.
+A programok mappájában maradva indítsd el az ablakot.
 
 ```powershell
-python ezmiez_gui.py
+python gui.py
 ```
 
 Tedd a hét kibontott Excel-sablont a `templates` mappába. A letöltéskor a név végére kerülő `(1)`, `(2)` vagy `(3)` a menünek már másik fájlt jelent. Az [eredeti neveket itt találod](README_TEMPLATES.md). A két auditprogramot tartsd egymás mellett.
@@ -52,7 +53,7 @@ python .\rrmain.py --root "C:\Meres\RR\rr_rounds" --template ".\templates\base_R
 
 ## Mielőtt örülsz a sok zöld cellának
 
-Vegyünk egy 5,2 Ω-os, ±1%-os ellenállást. Az 1% itt 0,052 Ω. A riportban **5,148 Ω és 5,252 Ω** közé kell esnie a jó darabnak. Keress ki egy ilyen egyszerű sort, és számolj utána. Ha a két határ nem stimmel, előbb nézd meg a DCL-t, a mértékegységet és a `tolerance_config.json` beállításait. Rossz határokból is lesz szép grafikon.
+**FIGYELEM, a toleranciákat nézd át!** A tesztprogramban valaki belőtte a határokat. Reméljük, jól. Fogj egy 5,2 Ω-os, ±1%-os ellenállást. Az 1% annyi, mint 0,052 Ω. Levonod, hozzáadod, az Excelben **5,148 Ω és 5,252 Ω** kell hogy virítson. Ha mást látsz, vedd elő az adatlapot, az első .dcl-t meg a `tolerance_config.json`-t. Azt is nézd meg, Ω vagy kΩ. Az Excel a hülyeséget is kiszámolja, ráadásul rohadt gyorsan.
 
 R&R-nél nézd meg ugyanazt a sort mindkét összesítőn. A `RECAPITULAT` a régi 5,15σ-s eredmény, a `RECAPITULAT MSA4` a 6σ-s. Ha csak az elsőt látod, ellenőrizd, melyik sablont nyitotta meg a program. A közös hálózati mappában még lehet egy régebbi példány.
 

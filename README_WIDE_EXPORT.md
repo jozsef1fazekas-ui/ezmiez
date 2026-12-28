@@ -1,12 +1,14 @@
-# Egy sorban van az egész mérés. Hogy lesz ebből DCL?
+# Wide Excel – egy sor, egy panel, jobbra meg a világ összes oszlopa
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Nyisd meg az exportot. Ha a Q oszloptól ilyen hármasokat látsz egymás mellett, hogy `Voltage_MIN`, `Voltage`, `Voltage_MAX`, jó helyen jársz. Ha ugyanannak a darabnak a mérései egymás alatt vannak, nézd meg inkább a [Tracey leírását](README_CPK.md).
+Nyisd meg a teszterből kiesett Excelt, menj el a Q oszlopig. `Voltage_MIN`, `Voltage`, `Voltage_MAX`, aztán ugyanez még huszonötször más néven? Akkor ez a Wide. Az ablakban **Új riport → Wide Excel (HVCH)**. Ha egy panelhez lefelé kell görgetned a méréseket, nézd meg inkább a [Tracey leírását](README_CPK.md).
 
-## Két cellát rögtön nézz meg
+## B2 és E2. Ezt a kettőt nézd meg, mielőtt nekiesünk.
 
-A B2-ben mondjuk `000123` látszik. Kattints rá. Ha a szerkesztőlécen csak `123` van, a nullákat az Excel rajzolta elé. Kérd le szövegként az azonosítót, különben a fájlnévben már hiányozhatnak. Az E2-ben viszont valódi Excel-időpont kell. Attól, hogy egy szöveg dátumnak látszik, még szöveg marad.
+B2-ben `000123` van. Kattints bele. Mi van fent a szerkesztőlécen? Ha `123`, akkor a három nullát az Excel csak odarajzolta neked. A fájlnévből már hiányozhatnak. Kérd le a gyári számot szövegként.
+
+E2-ben pont fordítva járhatsz. Ránézésre szép dátum meg időpont, közben meg szöveg az egész. A teszt ideje ide valódi Excel-dátumként és időként kell.
 
 | Hely | Követelmény |
 | --- | --- |
@@ -18,7 +20,7 @@ A B2-ben mondjuk `000123` látszik. Kattints rá. Ha a szerkesztőlécen csak `1
 
 ## Hova írjam az útvonalat?
 
-Nyisd meg a [konvertert](dcl_gen_from_wide%28hvch_type%29.py), és a fájl elején írd át a következő beállításokat. A célmappát hagyd a programra. Ha már létrehoztad, még üresen is útban lesz.
+Ha az ablakból indítod, tallózd be az Excelt. Ha külön futtatod a [konvertert](dcl_gen_from_wide%28hvch_type%29.py), nyisd meg a fájlt, és az elején írd át az alábbi beállításokat. A célmappát majd ő megcsinálja magának. Ha szorgalomból előre megcsináltad, még üresen is útban lesz.
 
 ```python
 SOURCE_EXCEL = Path(r"C:\Measurements\src.xlsx")
@@ -54,7 +56,7 @@ A program kiírás előtt végignézi a bemenetet. Ha írás közben fogyott el 
 
 ## Nézz bele az első DCL-be
 
-Ha 12,02 V-ot mértél, és 11,5–12,5 V a megengedett tartomány, ilyen sort keress.
+Mértél 12,02 V-ot. Alul 11,5 V a határ, felül 12,5 V. Nyiss meg egy .dcl-t, és keresd meg benne ezt a sort. Igen, itt már tizedespont van.
 
 ```text
 0, Voltage, 12.02, nom_nom, 11.5, 12.5
@@ -75,7 +77,7 @@ Az azonosító és a mérés ideje bekerül a fájlnévbe. A fejléc másodperci
 
 ## A MIN és MAX is 1. Most mi legyen?
 
-Lehet, hogy ez csak annyit mond, hogy a kapcsolónak bekapcsolva kell lennie. Nézd meg a tesztleírást. Az 1 és 1 maradjon a fájlban. Ebből a két számból nincs használható tűrésszélesség. Ha ugyanerre a lépésre másik fájlban más határ van, a riportkészítő rákérdezhet, mit tegyen.
+Mi volt a feladat? Hogy be van-e kapcsolva a kapcsoló? Akkor az 1 és 1 akár teljesen jó is lehet. Nézz bele a tesztleírásba. A fájlban hagyd meg mindkét egyest. Azért, hogy legyen miből Cpk-t számolni, ne találjunk ki hozzá tűrést. Ha a következő fájlban ugyanerre a lépésre más határ van, a riportkészítő rákérdezhet, mi legyen vele.
 
 | Válasz | Jelentés |
 | --- | --- |
@@ -85,7 +87,7 @@ Lehet, hogy ez csak annyit mond, hogy a kapcsolónak bekapcsolva kell lennie. N�
 
 ## Ugyanazt a tíz darabot mértétek többször?
 
-A `part_counts.csv`-ben kezdd. Ha a tíz azonosítóhoz tíz-tíz mérés tartozik, az már jó jel. Az időpontokból önmagukban még nem derül ki, ki volt a műszernél. Vesd össze őket a mérési tervvel.
+Nyisd meg a `part_counts.csv`-t. Tíz gyári szám, mindegyik mellett tíz mérés. Eddig jó. Most jön a kérdés, hogy ki mikor mért. A fájlnévben ott az időpont, az viszont nincs ráírva, mikor adta át A a helyét B-nek. Vedd elő a mérési tervet is.
 
 ```powershell
 python .\dcl_groupper_for_randr.py --root "C:\Measurements\hvch_dcl" --time-source filename --check --resolve

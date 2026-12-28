@@ -624,36 +624,55 @@ def setup_style(root):
     style.configure('Horizontal.TProgressbar',background=TEAL,troughcolor=PAPER)
 
 
-GUIDE = """cpk+rr 101  •  Melyik gombot válasszam?
+GUIDE = """cpk+rr 101  •  Van száz .dcl-em, most akkor mi van?
 
-Ugyanazt a tíz darabot többen is megmértétek?
-Válaszd az R&R-t. Ha a gyártásból egymás után levett különböző darabokról van szó, válaszd a Cpk-t.
+Én első körben megkérdezném azt, aki mérte, hogy hány panelt adtak a kezébe. Ha tízet, akkor attól, hogy tízszer végigzongorázta őket a teszteren, még mindig tíz paneled van. Ennyire egyszerű volna a gyártás, már rég hazamentünk volna.
 
-1. Miből indulj?
-Kész riportnál nyisd meg az Excel ellenőrzése részt. Több azonos típusú fájlt is hozzáadhatsz. A korábbi másolatokat is használhatod, ha a mérési lapok megvannak bennük. Ha csak DCL-ed vagy teszterből kapott Exceled van, az Új riport gombbal kezdd. A kész riportot Excelben számoltasd újra, mentsd, majd zárd be.
+1. Cpk vagy R&R?
 
-2. Mire jók a számok?
-Az NDC azt becsüli, hány csoportot tud a mérés megkülönböztetni. Ha 2-t kaptál és 5 kellene, nézd meg, mennyire különböznek a darabok és mennyire szórnak az ismétlések. Az EV az ismétlések, az AV a mérők közötti eltérést mutatja. A DR és a SICC a darabok megkülönböztetéséről ad további információt.
+Sorban jöttek le a különböző darabok a gyártásból, és arra vagy kíváncsi, mennyire férsz bele a tűrésbe? Cpk.
 
-A Cp a tűrés szélességét veti össze a szórással. A Cpl az alsó, a Cpu a felső határ felől nézi, mennyi helyed maradt. A Cpk a szűkebb oldalt veszi figyelembe.
+A, B és C ugyanazt a tíz darabot mérte meg fejenként háromszor? R&R. Ez 90 mérés. A maradék tíz nálunk az EXTRA kör. Ha B második körében csak kilenc .dcl van, derítsd ki, melyik hiányzik. Az EXTRA-ból találomra áthúzol egyet, és a darabszám már stimmel is. A mérésed meg mehet a levesbe.
 
-3. Mit írj be?
-Ha nincs külön előírásod, hagyd üresen a mezőket. Az Indítás után egyszer kérdezünk rá az egész listára. Az értékek az ellenőrzés határai. Az NDC mezőbe írt 5 nem változtatja az eredményt 5-re. Az Excel beállításai megmaradnak.
+2. Hova kattintsak?
 
-4. Hova kerüljön az összesítő?
-Az első lehetőség a riport másolata, benne új munkalappal. A második önálló Excel, amelyben az összesítés és az esetleges próbalap szerepel. Az eredeti fájlt mindig megtartjuk.
+Ha a teszterből most szedted ki az adatot, Új riport. Van Tracey Excel, Wide Excel (HVCH), külön .dcl, mappa meg Csoportosított DCL. A Wide-nál egy sorban van egy komplett mérés. R&R-nél, ha már szétpakoltad a tíz kört, azt a mappát add meg, amiben mind a tíz benne van.
 
-5. Miért jelez egy magas Cpk-nál?
-Ha négy hasonló ellenállás Cpk-ja 2 körül van, az ötödiké pedig 9, érdemes ránézni az egységre, a tűrésre és a kerekítésre. A jelzés önmagában nem minősít hibásnak egy darabot. A táblázatban a mért eredményt hasonlítjuk össze a többi hasonló sor középső értékével.
+Ha kész a riport, nyisd meg Excelben, Ctrl+Alt+F9, mentés, bezárás. Aztán Excel ellenőrzése → Cpk vagy R&R → Excel hozzáadása. Ctrl-lal többet is kijelölhetsz. Korábban auditált példány is jó, ha benne vannak a mérések. Elsőre hagyd a Csak ellenőrzésen.
 
-6. Hogyan próbáljam ki egyszerre több soron?
-A Csak az eltérők módban a már megfelelő sorok kimaradnak. Kérhetsz például 5–9% R&R-t vagy 1,70–2,00 Cpk-t. A célok a sávon belül változnak.
+3. Minden PASS, a Cpk meg 0,67. Ezt így hogy?
 
-Kézi kiválasztáskor kezdetben minden sor kimarad. Szűrj névre, jelölj ki több sort, majd kattints a Beállítás a kijelöltekre gombra. A Csak a kijelöltek törli a többi sor beállítását. A Minden értékelhető sor mód a közös célt az összes vizsgálható jellemzőre alkalmazza.
+Van egy 5,2 ohmos, ±1%-os ellenállásod. Az 1% itt 0,052 ohm, vagyis 5,148 és 5,252 között vagy jó. Ha az átlagod 5,24, felfelé maradt 0,012 ohmod. A szórás legyen 0,006. Oszd el a maradékot a szórás háromszorosával, és bumm, megvan a 0,67.
 
-Ha egy kiválasztott sor már megfelel a megadott Cpk- vagy R&R-határnak, a program rákérdez, kérsz-e hozzá is próbaadatot. A Megfelelők kihagyása után csak a többi kiválasztott sorral folytatja. Más mutatókat ettől még külön ellenőriz.
+A Cp azt nézi, mekkora a szórásod a teljes tűrésmezőhöz képest. A Cpl alulról, a Cpu felülről számol. A kettő közül a kisebbik a Cpk. A matek többi részét az Excel elintézi. Azt viszont nézd meg, hogy a két határ tényleg az-e, ami az adatlapon virít.
 
-Ha a kért sávhoz csak más védett mutató romlásával találtunk próbasort, az eredmény NO_VALID_SAMPLE. A próbalapon a Notes oszlop ad támpontot. A próbaadatból nem lehet terméket jóváhagyni."""
+4. Mi a rák az az NDC?
+
+Nagyjából hány csoportba tudod szétválogatni a darabokat a mérés alapján. Ha tíz panelre 2 jön ki, nézd meg, mennyire különböznek egyáltalán. Aztán fogd be ugyanazt a panelt háromszor. Ha nálad is összevissza mér, nézd meg az EV-t, az érintkezést meg a befogást. Ha nálad stabil, a kollégánál is stabil, csak nála mindig több, nézzetek rá az AV-ra és egymás kezére is. Ki hogy rakja be?
+
+A DR és a SICC is abban segít, hogy lásd, a darabok közti különbségből mennyit látsz a mérési zaj mellett.
+
+5. Mit írjak be indításkor?
+
+Ha az előírás szerint az NDC minimum 5, írj be 5-öt. A mért 2 ettől 2 marad, csak kapsz rá egy jelzést. Amire nincs külön előírásod, hagyd üresen. Ha egyikre sincs, Határok kihagyása. A szokásos ellenőrzések ettől még lefutnak.
+
+Ugyanitt döntsd el, hogy a riport másolatába kérsz egy új fület, vagy az egész összesítőt külön Excelbe. Ez az egész listára érvényes. Az eredeti fájlod megmarad.
+
+6. R1, R2, R3, R4 Cpk-ja 2 körül van. R5-é 9. Örülünk?
+
+Majd ha megnéztük, hogy mind az ötöt ohmban mérjük-e, ugyanazok-e a határok és hány tizedest mentett a teszter. A Kiugró értékeknél a hasonló ellenállásokat, LED-fényáramokat és kapacitásokat külön hasonlítjuk össze. R&R-nél is nézd meg, melyik százalékot olvasod. A tűréshez képest 8% és a darabok szóródásához képest 8% két külön dolog.
+
+7. Most tényleg egyesével kell végigkattogtatnom az egészet?
+
+Dehogy. Ha csak az eltérőkhöz kérsz próbát, válaszd a Csak az eltérők módot. R&R-nél mondjuk 5 és 9%-ot adj meg, Cpk-nál 1,70-et és 2,00-t. A program a sávon belül többféle célt választ.
+
+Csak a LED-ek érdekelnek? Kézi kiválasztás → keress rá a LED-re → Minden látható sor → Beállítás a kijelöltekre. Induláskor mindegyik kimarad. A keresés csak elrejti a többit. Ha a korábban beállított sorokat is ki akarod venni, használd a Csak a kijelöltek gombot.
+
+Ha mindenre kíváncsi vagy, Minden értékelhető sor. A 8%-os R&R a 10%-os határnál már jó. A program riportonként rákérdez, hogy ehhez is kérsz-e próbát. A Megfelelők kihagyása után a többivel megy tovább.
+
+NO_VALID_SAMPLE? Nézd meg a próbalapon a Notes oszlopot. Ha a többi védett mutató közül bármelyik romlana, azt a mintát eldobjuk. A külön próbalap arra jó, hogy kipróbáld, mi lenne, ha. Terméket az eredeti mérés alapján minősítünk.
+
+Grat, ha idáig eljutottál. Most nézz bele az első .dcl-be is."""
 
 
 def show_guide(root):

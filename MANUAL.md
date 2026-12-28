@@ -1,25 +1,25 @@
-# Olvass el, mielőtt nekiesel a méréseknek
+# Olvass el – Cpk, R&R meg ami a kettőhöz kell
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Cpk](README_CPK.md) · [Gage R&R](README_RANDR.md) · [Sablonok](README_TEMPLATES.md) · [Wide export](README_WIDE_EXPORT.md) · [Rövidítések](ABBREVIATIONS.md)
 
-Kaptál egy csomó fájlt, holnapra kell az Excel, úgyhogy gondolom, a matekot most kihagynád. Rendben. **Egy dolgot viszont még a program indítása előtt deríts ki. Ugyanazt a darabot hányszor mérték meg?**
+„Átküldtem az Excelt.” Na, ezzel az a baj, hogy a teszterből is Excel jön ki, meg ebből a programból is. Nyisd meg. Ha feszültségeket, ellenállásokat meg gyári számokat látsz, de sehol egy Cpk vagy R&R, akkor jó eséllyel még most kell legyártanod a riportot. Ha már a grafikonon csodálkozol, ugorhatsz az ellenőrzésre.
 
-Ha minden fájl másik darabhoz tartozik, indulj a Cpk-val. Ha ugyanaz a tíz panel járt körbe a mérőhelyen, ugorj az R&R-hez. Ha a fájlnévből nem derül ki, nézz bele a DCL első sorába, és vesd össze a gyártási számmal meg a mérési naplóval.
+Ha .dcl-eket kaptál, kérdezz rá, hány **különböző** darabról van szó. A fájlnévből ez vagy kiderül, vagy nem. Nézz bele az első sorba, vesd össze a gyári számot a mérési naplóval. Külön darabok a gyártásból → Cpk. Ugyanaz a tíz panel jár körbe a mérőknél → R&R.
 
-## Ha az ablakos programot használod
+## Először is indítsuk el valahogy
 
 Ha megvan az `Ezmiez.exe`, kattints rá kétszer. Ha a Python-fájlokat kaptad meg, a programok mappájában nyiss egy PowerShellt. Az első sort csak telepítéskor kell lefuttatni. A másodikkal indul az ablak.
 
 ```powershell
 python -m pip install openpyxl lxml pandas
-python ezmiez_gui.py
+python gui.py
 ```
 
-A programhoz Python 3.10 vagy frissebb kell, a Tkinter összetevővel együtt. Az [ezmiez_gui.py](ezmiez_gui.py) és a két hozzá tartozó auditfájl ugyanabba a mappába kerüljön. A riportokhoz legyen mellettük a két generátor, az `rr_layout.py`, a közös tűrésmodul és a JSON, a két Excel-átalakító és a `dcl_groupper_for_randr.py` is. A [főoldalon](README.md) ott vannak a pontos nevek.
+Pythonból legalább 3.10 kell, Tkinterrel. Ha [gui.py](gui.py) helyett [ezmiez_gui.py](ezmiez_gui.py) néven van meg az új ablak, azzal is indul. A két auditot tedd mellé. Ha riportot is gyártasz, kell még a két generátor, az `rr_layout.py`, a közös tűrésmodul a JSON-nal, a két Excel-átalakító meg a `dcl_groupper_for_randr.py`. A [főoldalon](README.md) ott a lista.
 
-Ha elakadtál, a főablakban nyomd meg az **F1** gombot, vagy kattints a **101 • Súgó** gombra. A rövid útmutató akkor is elérhető, ha nincs internetkapcsolat.
+**F1** vagy **101 • Súgó**. Akkor is működik, ha a gép a világ végén van, és a hálózatot csak hírből ismeri.
 
-### Már megvan az Excel
+### Már megvan a riport, csak rá kéne nézni
 
 1. Kattints az **Excel ellenőrzése** gombra. Válassz R&R-t vagy Cpk-t. Egy futásban azonos típusú riportokat válassz.
 2. Az **Excel hozzáadása** ablakban Ctrl-lal egyszerre több fájlt is kijelölhetsz. Korábban ellenőrzött másolatot is hozzáadhatsz. A **Kivétel** csak a listáról veszi le a kijelölt fájlt.
@@ -28,7 +28,10 @@ Ha elakadtál, a főablakban nyomd meg az **F1** gombot, vagy kattints a **101 �
 
 ### Mit írjak az indítás után megjelenő ablakba?
 
-Ha nincs külön előírásod, válaszd ki, hova kerüljön az összesítő, és kattints a **Határok kihagyása** gombra. Ez az ablak csak a további határokra vonatkozik. A főablakban megadott R&R- vagy Cpk-határ megmarad. Ha csak egy értéket szeretnél megadni, töltsd ki azt az egy mezőt, majd nyomd meg az **Indítás** gombot. A beállítás az egész listára érvényes.
+Mondjuk az előírás szerint az NDC minimum 5. Beírod az 5-öt, **Indítás**. Ha eddig 2 volt, most is 2 lesz, csak külön szól érte a program. Nem kell a többi rubrikába is beírni valamit, ha már egyszer ott van. Amit üresen hagysz, arra a megszokott ellenőrzés marad.
+
+Ha semmi külön kérés nincs, válaszd ki, hova kéred az összesítőt, aztán **Határok kihagyása**. A főablakban megadott Cpk- és R&R-határt ettől még figyeli. Amit itt beállítasz, az az egész listára vonatkozik.
+Ha csak egy határt adtál meg, az **Indítás** gombbal menj tovább.
 
 | Mező | Mit jelent? | Ha üresen hagyod |
 | --- | --- | --- |
@@ -46,24 +49,24 @@ R&R-nél az **Intézkedési terv áttekintése** megmutatja a jelzéseket. Katti
 
 ### Miért szól a program, ha magas a Cpk?
 
-Tegyük fel, hogy négy hasonló ellenállásnál 2 körül jár a Cpk, az ötödiknél 9. Ez lehet valódi eredmény. Azért nézd meg, jól szerepel-e a mértékegység, a tűrés, a műszer felbontása és a kerekítés. A futás végén a **Kiugró értékek** táblában rákereshetsz a jellemző nevére és a mutatóra. Ugyanaz a jellemző több okból is szerepelhet.
+Az R1, R2, R3, R4 Cpk-ja 2 körül van, az R5-é meg 9. Ennyivel jobb ellenállást sikerült venni az ötödik helyre? Lehet. Azért mielőtt megdicsérjük a beszerzést, nézd meg a **Kiugró értékek** táblán az R5-öt. Keress rá a nevére és a mutatóra is, mert több sorban is ott lehet. Egyezik a tűrés? Ω vagy kΩ? Mit tud a műszer, és hány tizedest mentett el a teszter?
 
 A program a névből felismerhető fényáramokat, ellenállásokat és kapacitásokat külön kezeli. Csak ugyanazon riport azonos határú sorait hasonlítja össze. Cpk-nál egyeznie kell a mintaszámnak, R&R-nél a feltüntetett egységnek és a külön megadott tűrésszélességnek is. Az ismeretlen vagy külön alkalmazhatósági jelölésű sorokat kihagyja az összehasonlításból. A Cpk- és a három R&R-arány mindegyike külön csoportot kap.
 
 Legalább négy **másik** érték kell. A program ezek mediánját veszi, majd hozzáadja a medián abszolút értéke, a mediántól mért abszolút eltérések mediánjának 4,4478-szerese és 0,000000001 közül a legnagyobbat. E fölött jelez. Ez egy ellenőrzési ötlet, nem jóváhagyási szabály. A név alapján felismert csoportokat ellenőrizd a rajz alapján is.
 
-### Az egész mappára ugyanazt a célt szeretném
+### Van nyolc Excelem. Mind a nyolcnál pötyögjem be ugyanazt?
 
-Tegyük fel, hogy nyolc R&R-riportod van. Add hozzá a nyolc fájlt, és válaszd a **Csak az eltérők** módot. A határt hagyd 10%-on. A próba alapja legyen **MSA4 · tűrés %**, az alsó cél 5, a felső 9. A 8%-os jellemző már megfelelő, így azt a program békén hagyja. A 12%-oshoz megpróbál 5 és 9% közötti próbaeredményt előállítani. A következő eltérő jellemzőhöz másik célértéket választ.
+Dehogy. Add hozzá mind a nyolc R&R-riportot, aztán **Csak az eltérők**. Maradjon a 10%-os határ. Válaszd az **MSA4 · tűrés %** sort, alulra írj 5-öt, felülre 9-et. A 8%-oshoz hozzá se nyúl. A 12%-oshoz megpróbál 5 és 9% közé eső próbaadatot csinálni. A következőnél is ebből a sávból választ, így nem lesz az egész oszlop egyforma.
 
 Cpk-nál ugyanígy működik. A minimum például 1,67, a próba tartománya 1,70–2,00. A **Mag** mezőt hagyd üresen, ha nem akarod pontosan megismételni a próbát. Ugyanahhoz a bemenethez és beállításhoz például a 42-t újra megadva megismételheted a célok kiválasztását.
 
-### Egy csoportnak más célt adnék
+### A LED-ekhez mást szeretnék, mint az ellenállásokhoz
 
-Válaszd a **Kézi kiválasztás** módot. Indítás után riportonként látod a próbára alkalmas sorokat. Az **Állapot** oszlop a Cpk vagy a választott R&R-mutató határa alapján jelzi, melyik sor megfelelő. Kezdetben minden sor kimarad.
+A **Kézi kiválasztás** pont erre való. Indításkor riportonként kapsz egy listát. Az **Állapot** a Cpk vagy a kiválasztott R&R-mutató alapján mondja meg, mi fér bele. A **Próba** oszlopban elsőre mindenhol az van, hogy kimarad. Ez így jó, még nem mondtad meg neki, mi kell.
 
-- Szűrj névre, vagy Ctrl és Shift segítségével válassz ki több sort. Azonos neveknél nézd meg a **Hely** oszlopot is.
-- Írd be a két új határt, majd kattints a **Beállítás a kijelöltekre** gombra. Ezt több csoporttal is megismételheted.
+- Írd be a keresőbe, hogy `LED`. Ha mind kell, **Minden látható sor**. Ha csak kettő, Ctrl-lal kattints rájuk. Shift-tel egy egész blokkot is kijelölhetsz. Két egyforma névnél a **Hely** oszlopot nézd.
+- Írd be a két határt, aztán **Beállítás a kijelöltekre**. Most töröld ki a keresőből a LED-et, keresd meg az ellenállásokat, és ugyanez még egyszer a másik két számmal.
 - A keresés csak elrejti a többi sort. Ha tényleg kizárólag a kijelölt sorokhoz szeretnél próbaadatot, kattints a **Csak a kijelöltek** gombra. A **Kihagyás** a kijelölt sorokat veszi ki a próbából.
 - A **Próba indítása** előtt nézd meg, hány sor maradt bent. A végén jelöld ki az elkészült fájlt, és nyisd meg a **Próbaeredmények** táblát. Egymás mellett látod az eredeti értéket, a célt és a visszaszámolt próbaeredményt.
 
@@ -105,7 +108,7 @@ A Windowsos gépen, a források mappájából indítsd. A telepítéshez a fenti
 
 ```powershell
 python -m pip install pyinstaller
-python ezmiez_gui.py --build
+python gui.py --build
 ```
 
 A kész programot a `dist` mappában keresd `Ezmiez.exe` néven. A mellette lévő `tolerance_config.json` fájlt a fordítás csak akkor másolja oda, ha még nincs ott. Ellenőrizd, hogy a jóváhagyott változatot használod. Az Excel-sablonokat továbbra is külön válaszd ki. A Windowsos fordítás és a képernyős próba a [nyitott ellenőrzések](TODO.md) között szerepel.
@@ -259,7 +262,7 @@ Az auditnak közvetlenül add meg a fájlt vagy a mappát. A `--root` a riportk�
 | `<riport>_FLAGS.csv` | A FLAG, REVIEW és UNDEFINED jelzések szűrt listája. |
 | `<riport>_ACTION_PLAN.csv` | Interaktív döntések és dokumentált intézkedések. |
 
-Az új másolatban nyisd meg az `RR AUDIT` lapot. Ha ugyanarra az alkatrészre több sor jutott, nézd meg a mutató nevét is. Könnyen lehet, hogy a tűrésbe beleférsz, de két majdnem egyforma darabot már nem tudsz megbízhatóan megkülönböztetni.
+Nyisd meg a másolatban az `RR AUDIT` lapot. Háromszor van benne a C143? Nézd meg mellette a mutatót. Simán előfordul, hogy a rajz szerinti tűréshez képest egész jól mérsz, a tíz majdnem egyforma kondit viszont már az istennek se tudod szétválogatni. Mindegyik jelzéshez külön írd oda, hogy mit nézel meg.
 
 | Jellemzőszintű válasz | Hatás |
 | --- | --- |
@@ -279,7 +282,7 @@ python rr_measurement_audit.py "C:\Measurements\RR" --range 5 9 --basis toleranc
 python cpk_measurement_audit.py "C:\Measurements\CPK" --range 1.70 2.00 --seed 42
 ```
 
-Az R&R-nél 5–9% a próbához kért tartomány. A Cpk-nál 1,70–2,00 az index. Az új értékeket a `RR SYNTHETIC TEST` vagy a `SYNTHETIC TEST AUDIT` lapon keresd. Ezekkel a programot ellenőrzöd. A mérést a gépnél tudod megismételni.
+Az `5 9` R&R-nél százalék. Az `1.70 2.00` Cpk-nál index, oda ne képzelj százalékjelet. A próbát a `RR SYNTHETIC TEST`, illetve a `SYNTHETIC TEST AUDIT` fülön találod. A teszter ettől még egyetlen panelt sem mért újra. Ha új mérés kell, irány a gép.
 
 ## Ha PyCharmból vagy EXE-ből indítod
 

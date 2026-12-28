@@ -1,12 +1,12 @@
-# Melyik Excelt nyitotta meg a program?
+# Bázis Excel – átírtam, elmentettem, mégis a régi jön fel
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-A négy R&R-sablon mindegyikében két összesítőt találsz egymás mellett. Ha csak egyet látsz, a menüben nézd meg a megnyitott fájl teljes útvonalát.
+Én ilyenkor először azt nézném meg, hogy egyáltalán azt az Excelt nyitotta-e meg a program, amit egész délelőtt szerkesztgettem. Ha ugyanaz a fájlnév a saját gépeden meg a hálózaton is megvan, simán dolgozhattál a másikon. A menüben a **teljes útvonalat** nézd. Az új R&R-bázisban egymás mellett van a két RECAPITULAT fül. Mind a négyben.
 
 ## Hova tegyem a hét fájlt?
 
-A saját példányokat tedd a program melletti `templates` mappába. A név végén a letöltéskor odakerült `(2)` is számít. Ha már van ott azonos nevű fájl, előbb nézd meg, melyik változatot használjátok.
+A program mellé csinálj egy `templates` mappát, a saját bázisaidat oda másold. Ha letöltötted harmadszor is, jó eséllyel ott virít a név végén a `(2)`. A programnak az már másik fájl. Mielőtt átnevezed, nézd meg, mi van a régi példányban. Hátha pont azt használja mindenki.
 
 ### Cpk
 
@@ -25,13 +25,13 @@ A saját példányokat tedd a program melletti `templates` mappába. A név vég
 | 3 | `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | EN | Beállítható cél-Cpk, MSA4, EMP |
 | 4 | `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | HU | Beállítható cél-Cpk, MSA4, EMP |
 
-Ha biztosra akarsz menni, a `--template` után add meg a létező fájl teljes útvonalát. Ha név alapján keresel, ez a sorrend.
+Ha a sajátodat akarod kipróbálni, a `--template` után írd be az egész útvonalat a fájlnévvel együtt. Ha csak a nevét adod meg, az első találat nyer. Ebben a sorrendben keresi.
 
 1. Közös hálózati könyvtár vagy a `--template-dir` paraméterben megadott hely.
 2. A script vagy EXE saját mappája.
 3. Az előző mappa `templates/` alkönyvtára.
 
-A `NOT FOUND` azt jelenti, hogy a program nem találta meg a fájlt. Nézd meg a kiterjesztést is. A négy példa közül azt indítsd, amelyikre szükséged van.
+`NOT FOUND`, pedig ott van az orrod előtt? Kapcsold be a fájlnévkiterjesztések megjelenítését is. Volt már szerencséd `valami.xlsx.xlsx` nevű Excelhez? Na, ezért. A négy példa közül azt futtasd, amelyik neked kell.
 
 ```powershell
 python .\cpkmain.py --root "C:\Measurements\CPK"
@@ -62,11 +62,11 @@ A táblázatban munkafüzetenként látod a szabályok és a grafikonok számát
 | `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | 129 | 10 |
 | `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | 129 | 10 |
 
-A számokból még nem látszik, milyen színt mutat az Excel. A másolaton próbálj ki egy határon lévő és egy azon kívüli értéket. Éles méréshez ne nyúlj.
+Attól, hogy darabra megvan az összes színezési szabály, még lehet piros az egész hóbelevanc. Fogj egy üres tesztmásolatot, Excelben írj be egy határon lévő értéket, aztán egy éppen kívül esőt. Nézd meg mindkettőt. Éles méréshez ne nyúlj.
 
 ## Hol van a célérték?
 
-Cpk-nál a grafikon B8 cellájában keresd, R&R-nél a B2-ben. A célértéket a beállítható változatokban tudod megadni. Ha R&R-ben átírod, attól még a GRR 10 és 30 százalékos határa ugyanott marad.
+A beállítható bázisban a grafikon fülén keresd. Cpk-nál **B8**, R&R-nél **B2**. Ha R&R-ben átírod a cél-Cpk-t, és a GRR továbbra is 10 meg 30%-nál vált színt, akkor minden rendben. Az a két határ ettől nem változik.
 
 ### Cpk
 
@@ -152,7 +152,7 @@ A színezést ezer jellemzőre készítették elő. A régi tartományok az akko
 
 ## Miért szürke, ha a mért érték pont nulla?
 
-Ha az alsó határ 0, a felső 10, a nulla még belefér. Ha mindkét határ nulla, nincs tűrésmező. Lehet, hogy ez egy kapcsoló állapota. Nézd meg a lépés leírását, mielőtt képességet számolnál rá.
+Nullát mért a gép. Jó? Ha 0 és 10 között kell lennie, persze. Ha az alsó és a felső határ is 0, akkor mit is mérünk tulajdonképpen? Lehet, hogy csak annyit kérdeztünk a tesztertől, hogy ki van-e kapcsolva valami. Nézd meg a tesztlépést. A 0 és 0 között nincs tűrésmező, amire képességet számolhatnál.
 
 | Általános jelentés | Háttér |
 | --- | --- |

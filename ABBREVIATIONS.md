@@ -1,12 +1,12 @@
-# Mi az az EV, és mitől lesz nagy? – angol–magyar szótár
+# Mi a rák az az EV, AV, GRR, NDC meg a többi?
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Ha már előtted van a riport, a Ctrl+F-fel keress rá arra, ami a cellában áll. Az angol nevet is meghagytuk, így akkor is megtalálod, ha a kollégád az angol Excelt küldte át.
+Ha az Excelben összefutottál három nagybetűvel, és csak azt akarod tudni, mi a csudát jelentenek, **Ctrl+F**, írd be úgy, ahogy a cellában van. Benne hagytam az angol neveket is. A képletek lejjebb vannak, ha valaki nagyon ráér, vagy nem hisz az Excelnek.
 
-## Mit szeretnél megtudni?
+## Most akkor jó a műszerem?
 
-A telefonod elég jól észreveszi, ha a füledhez emeled. Rábíznád a telekhatár kimérését is? Amikor azt kérdezed, jó-e egy műszer, tedd hozzá, mit akarsz mérni vele, és mekkora eltérés fér bele.
+Mire? Ha az a kérdés, hogy az 5,2 ohmos ellenállás helyére véletlenül 5,2 kilóohmosat ültettek-e, azt elég sok műszerrel észreveszed. Ha két darab között pár ezred ohm a különbség, és azt is látni szeretnéd, akkor már érdekes, hogy ugyanarra a darabra egymás után háromszor mit mérsz.
 
 | Vizsgálat | A vizsgálat célja | Korlát |
 | --- | --- | --- |
@@ -203,7 +203,7 @@ A sablon külön minősíti a tűrésarányt (F145/B41) és a study arányt (F15
 
 ## X̄ és R – jó, ha kilóg egy pont?
 
-Az R grafikonon a nagy kilengés miatt nézd végig az ismétléseket. Az átlagok ábráján viszont éppen azt szeretnéd látni, hogy a műszer észreveszi a darabok közti különbséget. A szabályozási határt és a rajzon előírt terméktűrést könnyű összekeverni.
+Az R grafikonon kilóg az ötödik darab. Keresd elő ugyanannak az embernek ugyanazon a darabon a három mérését. Mennyit ugrált az érték? Az átlagok grafikonján viszont pont annak örülünk, ha a különböző darabok közti eltérést észreveszi a műszer. Ha kilóg egy pont, először nézd meg, melyik grafikont bámulod. A rajzon lévő tűrés megint más.
 
 A `FICHIER DE MESU!D281` választható értékei az új sablonokban `A2/D3/D4` és `3 sigma`. Az első az alapérték. A korábbi elnevezést használó riportokat az audit kompatibilitási okból továbbra is beolvassa. Az elnevezés módosítása nem cserélte le a módszer képleteit vagy konstansait.
 
@@ -226,7 +226,7 @@ A határral egyező érték nem számít határátlépésnek. A 90 alapmérés t
 
 ## EMP – mit nézzek még meg?
 
-Az EMP a mérési folyamatot vizsgálja. Ha például egy embernél rendszeresen nagyobb a terjedelem, nézzetek végig együtt egy teljes mérést a befogástól a kiolvasásig.
+Mondjuk B-nél rendre nagyobb a terjedelem. Én odaállnék mellé egy teljes mérésre. Hogy teszi be a panelt, mikor szorítja le, mennyit vár, mikor olvassa le? Aztán cseréljetek helyet. Az EMP-nél a mérés egészét nézzük, ebbe az is beletartozik, amit a két kezeddel csinálsz.
 
 ### Újramérés és operátorhatárok
 
@@ -430,7 +430,9 @@ A `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx` F oszlopának jellemzője `Q101_1_R`. A 1
 | Nyers átlag / mintaszórás | 20,3629 / 0,14211 |
 | Összevont index a célváltozat képletével (származtatva) | 8,5311 |
 
-A 14,70%-os tűrésarány a sablonban felülvizsgálandó, az audit < 10%-os alapkritériumával jelzést kap. A study arány és ndc gyenge megkülönböztetést mutat. A nagy összevont index nem teszi alkalmassá a mérőrendszert. A BASE mintaadatok fizikai eredete nincs igazolva. A számpélda nem mérési jóváhagyás.
+Ha csak a 8,5311-et nézném, már csuknám is be az Excelt, hogy minden frankó. Kár lenne. A tűréshez képest 14,70% jött ki, ezt a sablon szerint át kell nézni, az audit pedig már 10%-tól szól. A study 99,91%, az egészre vett ndc meg 1. Ezekkel a darabokkal gyakorlatilag semmit nem tudunk szétválogatni. Ezen a nagy összevont index sem segít.
+
+Ezek a számok a bázisban talált példaadatokból jöttek ki. Hogy ki, mit és mivel mért, arról nincs igazolt adatunk. Műszert erre a példára ne hagyj jóvá.
 
 ## Mit jelentenek a betűk a képletben?
 
@@ -537,7 +539,7 @@ A hiányos R&R esetén `--allow-incomplete` mellett a sorszámozott `01.dcl`–`
 
 A Cpk próbáját a `SYNTHETIC TEST AUDIT` lapon, az R&R próbáját az `RR SYNTHETIC TEST` lapon találod. Mindkét program külön másolatot ment. A `--batch` egyszer kér határokat, a `--range` után rögtön beírhatod őket. R&R-nél százalékot, Cpk-nál indexértéket adj meg.
 
-Az R&R ellenőrzésénél egy jellemzőhöz több jelzés is tartozhat. A „cache” az Excel által legutóbb elmentett szám. Ha hiányzik, nyisd meg a riportot Excelben, számoltasd újra és mentsd el.
+Ugyanaz a jellemző már harmadszor van az R&R-listán? Nézd meg mellette a mutatót is, mindegyik más miatt szólhat. A `cache` meg annyi, hogy legutóbb milyen számot mentett el az Excel a képlet mellé. Ha ez hiányzik, nyisd meg Excelben, `Ctrl+Alt+F9`, aztán mentsd el.
 
 | R&R auditstátusz | Jelentés |
 | --- | --- |

@@ -1,12 +1,16 @@
-# R&R – ugyanazt a darabot mérjük, mégis más jön ki
+# R&R 101 – ugyanaz a panel, ugyanaz a teszter, akkor mitől más?
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Fogj egy panelt, fogd be, mérd meg, majd vedd ki. Csináld meg még kétszer. Ha már nálad is nagyot ugrál az eredmény, érdemes megnézni a befogást, az érintkezést és a műszert. Ez az ismételhetőség kérdése. Most add oda a panelt két kollégádnak is. Ha mindhárman szép egyforma értékeket mértek magatoknál, de egymástól eltér az átlagotok, nézzétek meg együtt, ki hogyan rakja be. Itt már a reprodukálhatóságról beszélünk.
+Fogj egy panelt, tedd be, mérd meg, vedd ki. Még kétszer ugyanezt. A „vedd ki” részt ne spórold meg, ha a befogást is vizsgáljátok. Ha csak háromszor megnyomod a Startot, az életben nem fog kiderülni, hogy harmadszorra már ferdén állna benne a panel. Ha nálad is ugrál az érték, először az érintkezést, a befogást meg a műszert nézd meg. Ez az ismételhetőség, az Excelben **EV**.
+
+Most add oda a kollégádnak is. Nálad háromszor ugyanannyi, nála háromszor ugyanannyi, csak nála mindig több. Na, ilyenkor érdemes megnézni, ki hogy rakja be a panelt. Itt jön képbe a reprodukálhatóság, az **AV**.
 
 ## Tíz darabom van. Hogy lesz ebből száz fájl?
 
-A, B és C ugyanazt a tíz darabot méri háromszor. Így lesz 90 alapmérés. A tizedik kör tíz külön mérése az EXTRA. Ha B második köréből hiányzik egy fájl, az EXTRA-ból ne pótold.
+A megméri mind a tízet, aztán még kétszer végigmegy rajtuk. B és C ugyanígy. Három ember × három kör × tíz darab = 90 mérés. A mi bázisunkban van még egy tízes kör, az **EXTRA**. Így jön ki a száz.
+
+**FIGYELEM!** B második mappájában kilenc .dcl van. Az EXTRA-ban pont akad még tíz, egyet áthúzunk, és kész? A darabszám stimmelni fog, csak éppen fogalmad sem lesz róla, mit mivel hasonlítasz össze. Keresd meg, melyik gyári szám hiányzik B második köréből, és nézd meg a mérési naplót.
 
 | Mappa | Mérési kör | Excel-sor |
 | --- | --- | --- |
@@ -46,11 +50,13 @@ python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --template .\templates\
 | `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx` | EN | Beállítható cél-Cpk sáv |
 | `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx` | HU | Beállítható cél-Cpk sáv |
 
-## Miért kétféle az összesítő?
+## Kétszer van benne a RECAPITULAT. Melyiket nézzem?
 
-Keresd ki ugyanazt a jellemzőt mindkét lapon. Az elrendezés megegyezik. A régi módszer 5,15 szórással számol, az MSA4 hat szórással. Ha a két százalék eltér, még nem biztos, hogy elrontottál valamit.
+Nyisd meg a `RECAPITULAT` fület, keresd meg a C143-at, aztán ugyanott nézd meg a `RECAPITULAT MSA4` lapon is. Szándékosan ugyanúgy néznek ki. Ha egy régi riporttal hasonlítod össze, az elsőn találod az 5,15σ-s számítást. Ha MSA4 kell, a másodikon van a 6σ-s. A két százaléknak nem kell egyeznie.
 
-**Egy példa a tízdarabos próbából.** A C143-nál a régi tűrésarány 19,98%, az MSA4 szerinti 23,22% lett. Mindkettőt át kell nézni. A vizsgált darabok eltéréséhez viszonyítva már 46,00% jött ki, az NDC pedig csak 2. Az első mérőnél az ötödik darab három mérése között volt a legnagyobb terjedelem, 0,04127 nF. Ez még a 0,04674 nF-os felső szabályozási határon belül van. Érdemes megnézni a befogást és azt is, mennyire különbözik egymástól a tíz darab. Hogy miért ilyen nagy a study értéke, azt a táblázatból még nem tudjuk.
+A tízdarabos mérésnél a C143-ra **19,98%** jött ki a régi módszerrel, **23,22%** MSA4-gyel. Mindkettőnél a tűréshez viszonyítottunk, mindkettőt át kell nézni. És akkor honnan a csudából került oda még **46,00%** is? Ott már a vizsgálat teljes szórásához hasonlítjuk a mérőrendszer szórását. Az NDC mindössze 2.
+
+Én az első mérő ötödik darabjával kezdeném. A három mérésből a legnagyobb és a legkisebb között 0,04127 nF volt a különbség. Ez volt a legnagyobb terjedelem, de még ez is a 0,04674 nF-os felső szabályozási határon belül maradt. Nézz rá a befogásra, meg arra is, mennyire különbözik egyáltalán a tíz kondi. Hogy mitől lett 46%, azt ennyiből még nem tudjuk.
 
 | Munkalap | Szerep |
 | --- | --- |
@@ -206,7 +212,9 @@ python rr_measurement_audit.py "C:\Measurements\RR" --range 5 9 --basis toleranc
 
 Az `5 9` itt 5–9%-ot jelent. A `--batch` egyszer kérdezi meg a két határt az egész futáshoz. A `--range` esetén már meg is adtad őket. A `--basis tolerance` az MSA4 tűrésarányt választja, a `study` a teljes szóráshoz viszonyít, a `legacy` a régi tűrésarányt használja.
 
-A megfelelő sorok maradnak. A program eltérő célokat választ az érintett sorokhoz, és kerekítés után visszaellenőrzi az eredményt. A próbaadatokat a másolat `RR SYNTHETIC TEST` lapján keresd. Ezekkel a programot teszteled. Az eredeti mérést és a róla hozott döntést nem írják felül.
+A parancssorban a már megfelelő sorok kimaradnak. Ha a 8%-os sorra is kíváncsi vagy, az ablakban válaszd a **Kézi kiválasztás** módot. A program visszakérdez, mielőtt ehhez is próbát csinál. A célok változhatnak, a kerekített adatokat újra ellenőrzi.
+
+A másolat `RR SYNTHETIC TEST` fülén látod, mi jött ki. Ha itt sikerült 7%-ot csinálni, attól még a gépnél mért 12% ugyanúgy 12%. Az eredeti mérés és a róla hozott döntés megmarad.
 
 ## Melyik fájlban keressem a hibát?
 

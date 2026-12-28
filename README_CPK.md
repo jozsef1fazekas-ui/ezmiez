@@ -1,12 +1,14 @@
-# Cpk – minden darab jó lett. Akkor mi a baj?
+# Cpk 101 – minden darab PASS, a Cpk meg 0,67. Na ezt hogy?
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Tegyük fel, hogy 5,148 és 5,252 Ω között jó az ellenállás. Az átlagod 5,24 Ω, a mintaszórás 0,006 Ω. A felső határig maradt 0,012 Ω. Oszd el a szórás háromszorosával, és máris látod, miért csak **0,67** a Cpk. Könnyen lehet, hogy a dobozban most egyetlen rossz darab sincs. A következő adaggal már elég egy kicsit feljebb csúszni.
+Legyen az R5 egy 5,2 ohmos, 1%-os ellenállás. Fogod az 5,2-t, veszed az 1%-át, az 0,052. Levonod, hozzáadod, vagyis **5,148 és 5,252 Ω** között jó az R5. Eddig remélhetőleg azt csinálja a teszter is, amit mi.
+
+Most add össze a mért értékeket, oszd el a darabszámmal. Kijött 5,24 Ω. Mennyi hely maradt fölfelé? 5,252 − 5,24 = 0,012 Ω. A szórásod legyen 0,006 Ω. Ebből három már 0,018 Ω. A kettőt elosztod egymással, 0,012 / 0,018 = **0,67**. Ennyi. A mostani dobozban ettől még lehet az összes darab jó. Az a kérdés, mennyit kell még arrébb csúsznia a gyártásnak, hogy a következőben már legyen rossz is.
 
 ## Melyik mappát adjam meg?
 
-Egy mappába egy vizsgálat gyártási mintáit tedd. A program végigmegy az almappákon is. Ha bent hagytad a tegnapi mentést, azt is megtalálja. Az ugyanazon tíz darabról készült ismétléseknek az [R&R-ben](README_RANDR.md) van a helyük.
+Azt a mappát add meg, amiben ennek a vizsgálatnak a .dcl-jei vannak. Az almappákat is végigtúrja. Ha csináltál alá egy `régi` meg egy `régi_tényleg_az_utolsó` mappát, azt is. A mentést tedd máshova. A tíz panelről készült ismétlésekkel meg irány az [R&R](README_RANDR.md).
 
 | Excel-alapsablon | Nyelv | Grafikon sávja | Cpk-értékelés küszöbe |
 | --- | --- | --- | --- |
@@ -36,7 +38,7 @@ Egy adatból nincs mintaszórás. 2–29 mintánál a program figyelmeztet. Hogy
 
 Először a `cpk_sources.csv`-ben keresd meg a fájl nevét és a hozzá tartozó oszlopot. Ha nincs ott, nézd meg a `cpk_dcl_filter_audit.csv`-t. Egy hiányzó tesztlépés után az egész sor hibás helyre kerülhetne, ezért a program a nevet, a sorrendet és a darabszámot is ellenőrzi.
 
-Ha ugyanaz a teszt szerepel két fájlban, de más határokkal, nézd meg, melyik programverzió futott a teszteren. A válaszodat a `cpk_mismatch_audit.csv`-ben találod.
+Tegnap még 5,252 volt a felső határ, ma meg 5,3. Melyik tesztprogram futott tegnap, és melyik ma? Ezt derítsd ki, mielőtt reflexből rátenyerelsz az Enterre. Hogy végül mit választottál, azt a `cpk_mismatch_audit.csv`-ben találod.
 
 | Konzolválasz | Hatás |
 | --- | --- |
@@ -74,7 +76,9 @@ A `trial5` lap a termék alapján új nevet kap. Ha üres a grafikon, a B3-ban v
 
 ## Hogy jött ki ez a szám?
 
-A Cp azt mutatja, mennyi helyed lenne a két határ között, ha középre kerülne az átlag. A Cpk-nál a közelebbi határ számít. A fenti példában a Cp **2,89**, ezért érdemes együtt nézni a kettőt. A sablon az összes bevont adat mintaszórását használja. Ha a vevő külön alcsoportokon belüli szórást kér, ezt beszéljétek meg, mert ez a számítás inkább a Ppk-nak felel meg.
+A fenti R5-nél a Cp **2,89**, a Cpk **0,67**. Hova lett a különbség? A Cp-nél fogod a teljes tűrésmezőt, és megnézed, hányszor fér bele a szórás hatszorosa. Az, hogy az átlagod közben majdnem kimászott a felső határon, a Cp-t hidegen hagyja. A Cpk-nál viszont pont ez a baj.
+
+**Ez is fontos.** A sablon az összes bevont mérésből számol mintaszórást. Ha a vevő alcsoportokon belüli szórással kéri a Cpk-t, egyeztess vele. Amit itt számolunk, az így inkább a Ppk-nak felel meg.
 
 ### Átlag és mintaszórás
 
@@ -100,7 +104,7 @@ A grafikon B5 cellájában ez a képlet megtartja az előjelet.
 =IF(COUNT(D5:E5)=0,"",MIN(D5:E5))
 ```
 
-Ha a mérések átlaga kívül esik a specifikáción, az érintett oldali index negatív. Például LSL=90, USL=110 és s=1 esetén 100-as átlaghoz 3,333, 110-es átlaghoz 0, 112-es átlaghoz −0,667 Cpk tartozik. A negatív értéket nem szabad nullára cserélni.
+Lehet mínuszos? Persze. Legyen az alsó határ 90, a felső 110, a szórás 1. Ha az átlag 100, a Cpk 3,333. Ha 110, akkor 0. Ha 112, akkor már kint vagy a határon túl, a Cpk −0,667. Hagyd rajta a mínuszt, az egészből pont ez az érdekes.
 
 ### Fix 6σ grafikon
 
@@ -241,7 +245,9 @@ Próbához például így kérhetsz 1,70 és 2,00 közötti Cpk-t. Ha futás kö
 python cpk_measurement_audit.py "C:\Measurements\CPK" --range 1.70 2.00 --seed 42
 ```
 
-A program a már megfelelő sorokat békén hagyja. A többi értékelhető sorhoz eltérő célokat választ, majd kerekítés után újraszámol. A `SYNTHETIC_VALIDATED` a próbasorra vonatkozik. A `NO_VALID_SAMPLE` azt jelzi, hogy nem sikerült ilyen mintát előállítani. A másolat új `SYNTHETIC TEST AUDIT` lapjára kerülő próbaadatokat ne add tovább mérésként.
+A fenti parancs a már megfelelő sorokat békén hagyja. Ha az R5 már jó, de kíváncsi vagy rá, az ablakban a **Kézi kiválasztás** alatt vedd fel a próbába. A program külön rákérdez, hogy biztosan kéred-e.
+
+A célok soronként változhatnak. Kerekítés után újra számolunk. A másolat `SYNTHETIC TEST AUDIT` lapján a `SYNTHETIC_VALIDATED` annyit jelent, hogy a próba sikerült. Ha `NO_VALID_SAMPLE` van ott, ilyen feltételekkel nem sikerült használható mintát találni. Az R5-öt ettől még senki se mérte meg újra, úgyhogy a próbasort ne küldd tovább mérésként.
 
 ## Ha másképp indítanád
 
