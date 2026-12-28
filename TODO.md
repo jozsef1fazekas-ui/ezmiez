@@ -1,189 +1,121 @@
-# Ezmiez — What to do next
+# Mit kell még ellenőrizni?
 
-**Status:** Unreleased · **Prepared:** 2026-12-18  
-**Scope:** Cpk, Gage R&R (MSA4/QS9000/EMP), Excel templates, DCL import, audits and Windows deployment.  
-**Related documents:** [CHANGELOG.md](CHANGELOG.md), [MANUAL.md](MANUAL.md), [README_TEMPLATES.md](README_TEMPLATES.md).
+**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-The 18 replacement files have been prepared and individually checked as described in the changelog. They have not yet been verified as a single integrated release. This is a proposed execution checklist, not a record of completed testing. Keep all open items unchecked until their acceptance criteria are met.
+A pipával jelölt próbákat már elvégeztük. A többi még hátravan. A [változásnaplóban](CHANGELOG.md) megtalálod a tízdarabos mérés és a kötegelt próba eredményeit.
 
-## P0 — Release blockers
+## P0 – éles használat előtt
 
-### 1. Stage the complete update in Git
+### Már megfelelő jellemzők
 
-- [ ] Create a working branch from the current repository and retain a known-good rollback commit or tag.
-- [ ] Replace the four scripts using their original filenames: `rr_measurement_audit.py`, `rr_layout.py`, `rrmain.py`, `cpkmain.py`.
-- [ ] Replace all seven BASE workbooks with the **final Excel-only formatting versions**, not the earlier originals or intermediate cleaned copies.
-  - `base_RR_6sigma_MSA4_A4_EMP_EN.xlsx`
-  - `base_RR_6sigma_MSA4_A4_EMP_HU.xlsx`
-  - `base_RR_configurable_target_MSA4_A4_EMP_EN.xlsx`
-  - `base_RR_configurable_target_MSA4_A4_EMP_HU.xlsx`
-  - `base_Cpk_6sigma_EN.xlsx`
-  - `base_Cpk_configurable_target_EN.xlsx`
-  - `base_Cpk_configurable_target_HU.xlsx`
-- [ ] Replace `README.md`, `README_CPK.md`, `README_RANDR.md`, `README_TEMPLATES.md`, `ABBREVIATIONS.md`, `MANUAL.md` and `README_WIDE_EXPORT.md`; add `CHANGELOG.md` and this `TODO.md`.
-- [ ] Retain the shared `tolerance_policy.py` and `tolerance_config.json`; confirm their versions are compatible with both generators.
-- [ ] Check BAT files, build scripts, scheduled tasks and external callers for the old R&R synthetic-audit CLI. Update affected callers before release. Leave the Cpk synthetic audit unchanged unless a separate issue is found.
-- [ ] Check that no old BASE workbook in a shared/NAS directory silently takes precedence over the new templates. Do not commit production measurements, audit exports or temporary workbooks to a public repository.
+- [x] Cpk- és R&R-riporttal is kipróbáltuk a kézi kiválasztást, a jóváhagyást és a megfelelő sorok kihagyását. Az összes értékelhető sorra indított próbánál is megjelent a jóváhagyási kérés a programban. Az eredeti munkalapok tartalma bájtra egyezett.
+- [x] A Cpk-próba megszakítása után az aktuális riporthoz nem készült eredmény. Az R&R-próba elvetette a rosszabb eredményt adó mintát.
+- [ ] Windows alatt nézd meg az új fejlécet és a gombokat nagyított betűkkel is. Próbáld ki az Entert, a megszakítást és a jóváhagyást két riporton egymás után. A gombok működését eddig képernyő nélkül teszteltük.
 
-Suggested starting commands (PowerShell, from the repository root):
+### A megfelelő fájlokat nyitja meg a program?
 
-```powershell
-git status --short
-git switch -c release/excel-only-formatting
-python -m pip install openpyxl
-python -m py_compile rr_layout.py rrmain.py cpkmain.py rr_measurement_audit.py tolerance_policy.py
-python rrmain.py --help
-python cpkmain.py --help
-python rr_measurement_audit.py --help
-```
+- [x] Mind a hét sablont ellenőriztük. A négy R&R-ben a régi és az MSA4 szerinti összesítő is megvan. A korábbi változattal közös munkalapokon egyeztek a cellaképletek és az ellenőrzött színezési szabályok.
+- [ ] Mielőtt bármit lecserélsz, tedd félre együtt a működő programokat, a sablonokat és a tűrésbeállításokat, hogy szükség esetén vissza tudj állni.
+- [ ] Egyeztesd, melyik három Cpk-sablont hagyták jóvá. Az összehasonlított példányokban a képletek egyeztek, de a fájlok tartalma nem volt teljesen azonos.
+- [ ] A [hét sablont](README_TEMPLATES.md) az eredeti nevén készítsd elő a programokkal és a leírásokkal együtt. Az `rrmain.py` mellé kell az `rr_layout.py`. A két auditprogramot tartsd együtt. A `cpkmain.py` és az R&R ugyanazt a `tolerance_policy.py` és `tolerance_config.json` párost használja.
+- [ ] Ellenőrizd a NAS-on, a program mellett és a `templates` mappában talált példányokat. A menüben látott tényleges útvonalat írd fel. Nézd át a BAT-fájlokat, az ütemezett feladatokat és a régi kapcsolókat használó indítókat is.
 
-**Acceptance:** one coherent, reviewable branch; all expected files present; no obsolete or mixed template versions; existing filenames preserved.
+### Ugyanaz kerül az Excelbe, mint ami a DCL-ben van?
 
-### 2. Run integrated generator regression tests
+A teszthez külön mappát használj. Az éles mérések és a próbához készített adatok maradjanak külön.
 
-Use a separate test directory and copies of approved DCL inputs. Generate reports from every updated BASE template using the actual shared tolerance policy. Use clearly identified synthetic fixtures for boundary tests; do not treat them as measurement evidence.
+- [x] Helyben a Python 3.12.16, az openpyxl 3.1.5 és az lxml 6.1.1 verzióval ellenőriztük a forrásokat. A generátorok és az auditok súgója elindult.
+- [x] R&R-nél mind a négy változat lefutott egy jellemzővel, száz mérési hellyel. A fix angol változatot 49, 50, 51, 859, 1000 és 1001 jellemzővel is kipróbáltuk. Az 1001-es figyelmeztetett a színezés határára. A régi, egy összesítős próba megtartotta a meglévő képleteket.
+- [x] A fejléc és a szélesség utolsó igazítása után mind a négy változatot újra kipróbáltuk egy jellemzővel, a fix angolt 51-gyel is.
+- [x] A két különböző terméktől kapott egyedi DCL-ben 884 és 860 jellemző volt. Termékenként egyezett a két generátor tűréslistája. A hiányos R&R-ben 99 hely üres maradt, az audit mind az 1744 sor hiányát jelezte. Ezeket a fájlokat külön kezeltük.
+- [x] A teljes tízdarabos vizsgálatnál a száz DCL sorrendjét, az azonosítókat, a méréseket és a négy változatban összesen 24 052 eredményt ellenőriztük. [Itt vannak a számok](CHANGELOG.md).
+- [x] A három Cpk-változatot egy jellemzővel és öt mintával próbáltuk. A fix angol elfogadta az 1000 × 200-as bemenetet, elutasította az 1001 × 5 és az 1 × 201 esetet.
+- [x] Tíz tűrésszámítási esetet próbáltunk ki. Mindkét generátor megállt hibás rekordon és szigorú módban nulla szélességnél. A hibás határszöveg döntést kért, kihagyáskor kimaradt az értékelésből.
+- [ ] Ismételd meg az alábbi próbákat a célgépen, minden változattal. Cpk-hoz önálló gyártási mintákat használj.
 
-| Test | R&R | Cpk |
+| Próba | R&R, négy sablon | Cpk, három sablon |
 | --- | --- | --- |
-| Minimal report | 1 characteristic | 1 characteristic |
-| Seed boundary | 49, 50, 51 characteristics | Last populated seed row and next row |
-| Large report | 859, 1,000 characteristics | 1,000 characteristics |
-| Beyond CF coverage | 1,001 characteristics: explicit review of formatting limitation | 1,001 characteristics: verify supported-limit handling |
-| Study/sample size | 10 parts × 3 trials × 3 operators | Small sample and 200 samples; verify handling above 200 |
-| Template variants | All four, EN/HU, fixed/configurable | All three, EN/HU, fixed/configurable |
-| Invalid inputs | Missing readings, duplicate/mismatched IDs, malformed DCL, invalid limits | Missing/invalid samples, characteristic mismatch, invalid limits |
+| Kevés adat | 1 jellemző, teljes mérési terv | 1 jellemző, kis minta |
+| Az előkészített rész vége | 49, 50, 51 jellemző | Az 1000. és 1001. **Excel-sor** |
+| Nagy riport | 859, 860, 1000 jellemző | 1000 jellemző és 200 minta |
+| Határ fölött | 1001 jellemző, legyen figyelmeztetés | 1001 jellemző vagy 201 minta, álljon meg |
+| Hibás bemenet | Hiány, duplázott vagy felcserélt azonosító | Hiányzó minta, más sorrend vagy tesztnév |
 
-- [ ] Check measurement ordering, IDs, units, nominal values, limits and report counts against DCL sources.
-- [ ] Test explicit template paths, menu selection, folder discovery and noninteractive generator options where supported.
-- [ ] Test shared tolerance resolution: relative percentages, absolute patterns, `nom_nom`, one-sided/missing limits, overrides, conflicts, zero-width and reversed limits.
-- [ ] Verify `--check` in `rrmain.py` and strict/review behaviour in both generators. Do not bypass unresolved specification reviews just to generate a workbook.
-- [ ] Compare old and new report calculations for identical inputs after Excel recalculation. Investigate every unexpected formula or numeric difference; the formatting change should not alter statistics.
-- [ ] Check layouts, merged cells, chart series and selectors, data validation, hidden rows/columns, A4 printing and legacy report blocks.
+- [ ] Próbáld ki a menüt, a közvetlen fájlnevet, a mappakeresést és az R&R `--check` módját. Nézd meg az egységet, a névlegest és a forrássort is.
+- [ ] Ellenőrizd a százalékos, abszolút, `nom_nom`, egyoldali, hiányzó, felülírt, ütköző, azonos és fordított határokat. Nézd meg, mikor kérdez, mikor áll meg és mit naplóz a két program.
+- [ ] Azonos adatokkal számoltasd újra Excelben a régi és az új riportot. Minden eltérést vezess vissza a képletre, a bemenetre vagy igazolható kerekítésre. A nyers mérés maradjon meg.
 
-Example commands (replace paths with test paths; run one selected template at a time in separate output workspaces):
+### Jó helyen és jó színnel jelez az Excel?
 
-```powershell
-python rrmain.py --root .\test_rr --template .\base_RR_6sigma_MSA4_A4_EMP_EN.xlsx --tolerance-config .\tolerance_config.json --check --no-pause
-python rrmain.py --root .\test_rr --template .\base_RR_6sigma_MSA4_A4_EMP_EN.xlsx --tolerance-config .\tolerance_config.json --no-pause
-python cpkmain.py --root .\test_cpk --template .\base_Cpk_configurable_target_EN.xlsx --tolerance-config .\tolerance_config.json --no-pause
-```
+- [x] A korábbi 14 generált riportban egyezett a szabályok tartománya, képlete, sorrendje, leállítási jelzése és formátuma a sablonnal. A két összesítő cellastílusai egyeztek. Az angol és magyar előnézetben észlelt levágott fejléceket javítottuk.
+- [x] A Python-programok nem hoznak létre, nem törölnek és nem méreteznek át feltételes formázást.
+- [ ] Excelben vizsgáld meg a [színpéldákat](README_TEMPLATES.md) közvetlenül a határ alatt, rajta és fölötte. Próbáld ki a 10 és 30%-ot, a negatív Cpk-t, az 1,67-et, másik célt, hiányt, szöveget és nulla szórást is.
+- [ ] Ellenőrizd mindkét összesítő végét, a régi számítási blokkokat, az összevont és rejtett cellákat, a jellemzőválasztót, az adatérvényesítést és a grafikonokat. Válts az `A2/D3/D4` és a `3 sigma` között. Mentsd, nyisd meg újra, nézd meg az A4-es nyomtatási képet is.
 
-**Acceptance:** all seven templates generate usable reports; source values and approved limits are retained; all intended numerical comparisons match within justified rounding tolerance; invalid input is rejected or explicitly reviewed.
+### Minden problémára külön rákérdez az audit?
 
-### 3. Prove Excel-only conditional formatting end to end
+- [x] A négy R&R-sablonban a korábban elmentett számokból fix fájlonként 6956, beállíthatónként 7456 egyezett. A 28 824 összevethető értéknél nem találtunk eltérést.
+- [x] Mind a hét változat ismételt auditjánál megmaradtak a korábbi munkalapok. Kipróbáltuk az egyedi és csoportos döntéseket, a saját teendőt, a megszakítást és a kérdések nélküli futást. Szerepelt állandó, hiányzó és képlettel kitöltött mérés, egyoldali és nulla szélességű tűrés, valamint régi módszernév is.
+- [x] A kötegelt próbánál ellenőriztük a mappát és az egyedi fájlt, a terminál menüjét, a megismételhetőséget, a hibás tartományokat és a kerekítés után mentett eredményeket.
+- [ ] Ismételd meg a három korábbi ellenőrzést az eredeti riportok másolatain, alapbeállításokkal. Az alábbi számok a korábbi ellenőrzésből valók.
 
-- [ ] Scan production Python source for CF creation, deletion and resizing, including `conditional_formatting`, `FormulaRule`, `CellIsRule` and differential-style manipulation. Review matches manually; ordinary cell style copying and read-only tests are not violations.
-- [ ] Compare BASE vs generated report CF ranges, rule formulas, priorities, stop-if-true settings and resolved differential styles. Style IDs may be renumbered; compare their meaning rather than IDs alone.
-- [ ] Open generated workbooks in desktop Excel. Check first/last rows and columns, seed boundary and characteristic 1,000; check the final legacy VALEO/QS9000 blocks for gaps or off-by-one errors.
-- [ ] Confirm blank cells do not misleadingly display pass/fail colours, and one-sided specifications and missing measurements are handled correctly.
-- [ ] Test Cpk targets 1.33, 1.67 and 2.00 in configurable templates using values below, at and above each target. Confirm fixed Cpk template remains fixed at 1.67; ensure no stale fixed-threshold rule overrides the configurable target.
-- [ ] Switch R&R method selector `FICHIER DE MESU!D281` between `A2/D3/D4` and `3 sigma`, recalculate and confirm consistent chart/metric behaviour. Check historical reports using the former method label remain readable by the audit.
-- [ ] Verify Excel opens without repair prompts and save/reopen retains formatting and charts.
-
-Expected extended ranges (other existing wider ranges remain unchanged):
-
-| Template family / worksheet | Expected ranges |
-| --- | --- |
-| R&R — FICHIER DE MESU | `F5:ALQ104` |
-| R&R — RECAPITULAT | `K8:K1007`, `L8:L1007` |
-| R&R — CAPA VALEO | `D30:D39990`, `F30:F39990` |
-| R&R — CAPA QS9000 | `I7:I19987` |
-| Cpk — report | `B5:B1004`, `C5:E1004`, `Q5:HH1004` |
-
-**Acceptance:** generated reports inherit Excel's CF unchanged, and all expected visual evaluations agree with Excel rules. The 1,000-characteristic R&R CF coverage is not a statistical calculation limit. If larger reports are required, extend the BASE rules in Excel; consider a clear non-formatting warning in the generator.
-
-### 4. Validate the R&R metric-level audit
-
-Run against copies of the three supplied reports, as well as freshly generated and recalculated reports from all four BASE variants.
-
-```powershell
-python rr_measurement_audit.py '.\samples\RR_123.xlsx' --non-interactive --output-dir .\test_audits\en
-python rr_measurement_audit.py '.\samples\RR_123hu.xlsx' --non-interactive --output-dir .\test_audits\hu
-python rr_measurement_audit.py '.\samples\RR_5DH KAIZEN COMMAND SWEET400.xlsx' --non-interactive --output-dir .\test_audits\sweet400
-python rr_measurement_audit.py '.\samples\RR_123.xlsx' --output-dir .\test_audits\interactive
-python rr_measurement_audit.py .\samples --list-only
-```
-
-Previously recorded baseline, using default thresholds (before any new recalculation or corrections):
-
-| Workbook | Characteristics | With attention signals | FLAG | REVIEW | UNDEFINED |
+| Fájl | Jellemző | Jelzést kapott | FLAG | REVIEW | UNDEFINED |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `RR_123.xlsx` | 859 | 777 | 4,654 | 396 | 240 |
-| `RR_123hu.xlsx` | 859 | 750 | 4,502 | 396 | 224 |
-| `RR_5DH KAIZEN COMMAND SWEET400.xlsx` | 860 | 778 | 4,656 | 396 | 240 |
+| `RR_123.xlsx` | 859 | 777 | 4 654 | 396 | 240 |
+| `RR_123hu.xlsx` | 859 | 750 | 4 502 | 396 | 224 |
+| `RR_5DH KAIZEN COMMAND SWEET400.xlsx` | 860 | 778 | 4 656 | 396 | 240 |
 
-- [ ] Reproduce the baseline; compare metric identities and values, not just totals. Explain differences from changed inputs/settings rather than forcing counts to match.
-- [ ] Recalculate and save copies of `RR_123.xlsx` and `RR_123hu.xlsx` in Excel; compare all applicable cached metrics with independently recalculated results. SWEET400 previously had 130,030 numeric matches and zero mismatches.
-- [ ] Build a metric-to-formula/threshold checklist covering MSA4, QS9000, EMP, NDC, DR, SICC, control charts, applicability, completeness and configurable capability diagnostics. Verify every applicable metric is evaluated, including undefined results; leave metrics without approved limits diagnostic unless a limit is supplied.
-- [ ] Test thresholds immediately below, at and above their boundaries; test constant readings, narrow part variation, missing/zero-width specifications, `_NA` and instrument sentinel readings. Confirm the sentinel's meaning with equipment documentation before introducing exclusion rules.
-- [ ] Test every interactive choice (accept one, accept all, custom action, defer and stop), plus noninteractive and recursive folder modes. Verify `_FULL_AUDIT.csv`, `_FLAGS.csv` and `_ACTION_PLAN.csv` are consistent. Test duplicate workbook basenames in different folders to avoid CSV overwrite.
-- [ ] Verify the source workbook hash is identical before and after each audit; no measurement, formula or limit is changed. Verify Excel colours have no effect on audit results.
-- [ ] Independently review the strict audit thresholds versus the template's review classifications. Obtain quality-owner approval for the thresholds and corrective-action wording.
-- [ ] Verify the unchanged Cpk synthetic-test audit still operates against the updated Cpk templates; keep generated test data clearly separate from production data.
+- [ ] Excelben újraszámolás és mentés után hasonlítsd össze a mentett értékeket is. A hiányzó mentett számot és a tényleges eltérést külön kezeld.
+- [ ] Mutatónként írd fel a forráscellát, képletet, mértékegységet, határt, elvárt üzenetet és teendőt. Legyen benne az MSA4, QS9000, EMP, NDC, DR, SICC, a grafikonok, a teljesség és a cél-Cpk. Jóváhagyott küszöb nélkül a mutató maradjon tájékoztató jellegű.
+- [ ] Próbáld ki a határok mindkét oldalát, a kevéssé eltérő darabokat, a gyenge felbontást és a műszer hibakódjait. Az `_NA` és más különleges jelzések értelmét a műszer leírásával és a felelőssel tisztázd.
+- [ ] Hasonlítsd össze a teljes CSV-t, a jelzéseket, a teendőket és az új auditlapot. Azonos fájlnévvel két mappából se vesszen el eredmény. Ellenőrizd az eredeti fájl ellenőrzőösszegét előtte és utána. A színezés ne befolyásolja a döntést.
+- [ ] Egyeztesd a minőségügyi felelőssel az audit szigorúbb határait és a javasolt intézkedéseket. A kezelő tudja megmutatni, melyik a mért eredmény, és melyik a külön próbasor.
 
-**Acceptance:** no unexplained numerical discrepancies; every applicable metric has the correct status and useful corrective-action prompt; no input changes; all outputs traceable to their source report. A flag is a request for investigation, not an instruction to adjust actual readings until the report passes.
+### Mire mutat az 54 hibás név?
 
-### 5. Investigate legacy broken defined names
+Mind a négy R&R-sablonban 55 névből 54 tartalmaz `#REF!` hibát. Ez a régebbi fájlokban is megvolt. Más XML-részekben nem találtunk rájuk közvetlen szöveges hivatkozást. Ez még nem zárja ki, hogy valami használja őket.
 
-All four R&R templates were previously reported to contain 54 of 55 defined names with `#REF!`. This is pre-existing, not a confirmed regression.
+- [ ] Írd össze a neveket, a hatókörüket és a hivatkozásukat a sablonokban és a riportokban. Nézd át a közvetett hivatkozásokat, a többi nevet, képleteket, grafikonokat, színezést, adatérvényesítést, nyomtatást és a külső programokat is.
+- [ ] Másolaton javítsd, amire szükség van. Csak bizonyítottan használaton kívüli nevet törölj. Ismételd meg az Excel-próbákat. A megmaradó hibáknál legyen leírva, miért ártalmatlanok és ki fogadta ezt el.
 
-- [ ] Inventory broken names, scope and definitions in each template and generated report.
-- [ ] Trace dependencies in worksheet formulas, other names, charts, CF, data validation, print definitions and external workflows. Review indirect/dynamic references that simple text searches may miss.
-- [ ] Repair names that are required; remove only those proven unused, on copies first. Do not blanket-delete names.
-- [ ] Repeat Excel open/save, formula recalculation, charts, printing, selector, and CF regression checks after changes.
-- [ ] Decide whether any unresolved names block release; document a justified exception if they are verified harmless.
+### Mit próbáltunk ki az új auditablaknál?
 
-**Acceptance:** no unresolved broken references affecting workbook functionality; documented disposition of any remaining legacy names.
+- [x] A Cpk és R&R háttérfolyamata külön Excelbe és a riport másolatába is mentett. Kipróbáltuk a kérdések nélküli ellenőrzést, a kötegelt próbát és a teljes másolat újbóli ellenőrzését. A forrás és a másolat korábbi munkalapjai változatlanok maradtak.
+- [x] A 860 soros R&R-riportban 32 jellemzőre összesen 58 összehasonlító jelzés érkezett. Ezekből 24 a study, 17 az MSA4 tűrésarány és 17 a régi tűrésarány. Ez nem 58 hibás alkatrész.
+- [x] A mentett 44 próbasorból külön is újraszámoltuk az EV, AV, GRR, study %, tűrésarány, NDC, DR és SICC mutatókat. Ezek egyike sem romlott. Egy másik, 51 soros próbánál a program elvetette a rosszabb eredményt adó jelölteket.
+- [x] Ellenőriztük a kötelezően pozitív és egész értékeket, az üres mezőket, az érvénytelen számokat, a csoportos jelzéseket és a szimulált gombnyomásokat.
+- [ ] Ellenőrizzük a tényleges Windows-ablakban az F1-et, az üresen hagyott mezőket, a két mentési módot és a kiugró értékek keresését. Nyissuk meg a kimeneteket Excelben is.
+- [ ] Egyeztessük a név alapján felismert csoportokat és a kiugró értékek jelzési határát a mérésért felelős kollégával. Az automatikus jelzés csak támpont.
 
-### 6. Build, smoke-test and release on Windows
+### Elindul azon a gépen is, ahol használni fogják?
 
-- [ ] Record tested Python/openpyxl/PyInstaller versions and Windows/Excel versions.
-- [ ] Rebuild distributed executables using the replacement sources. Confirm templates and tolerance configuration are found when launched from the EXE directory, a different working directory and shared/NAS paths.
-- [ ] Test BAT launchers, paths with spaces and Hungarian characters, permissions, cancellation, exit codes and error reporting. Check whether any other distributed executable needs rebuilding because its dependencies changed.
-- [ ] Run a small real DCL-to-report-to-audit workflow, including the wide/HVCH converter, on the target environment.
-- [ ] Review documentation examples against actual CLI and output filenames; verify links and deployment instructions.
-- [ ] Obtain quality-owner/user sign-off, commit the verified changes, choose a version and update the Unreleased changelog entry. Retain the rollback version and promote scripts/templates together.
+- [x] Az ablakos program háttérfolyamatával mindkét vizsgálatnál végigmentünk az öt bemeneten. A Tracey és Wide Excel, a kijelölt DCL-ek, a DCL-mappa és a csoportosított mappa is adott riportot tesztadatokkal.
+- [x] Az ellenőrzés önmagában, közös tartománnyal és kijelölt jellemzőkkel is lefutott. A már ellenőrzött másolat újabb ellenőrzésekor a meglévő munkalapok XML-je változatlan maradt. Hibás fájlnál a következő riport feldolgozása folytatódott. A megszakítást és a két audit parancssori kötegelt módját is kipróbáltuk.
+- [x] A 860 soros mérés fix angol R&R-riportján az 5–9%-os MSA4 tűrésarány-próba 44 különböző eredményt adott 5,063% és 8,935% között, 42-es maggal. A program 778 megfelelő és 38 kihagyott vagy nem értékelhető sorhoz nem készített próbaadatot. Az eredeti fájl és a mérési lapok bájtra egyeztek. Ezek a próba számai, az eredeti mérés eredményét a változásnaplóban találod.
+- [x] A menüváltásokat és két tömeges kijelölést helyettesítő vezérlőkkel próbáltuk. Valódi ablakot ebben a környezetben nem tudtunk megnyitni.
+- [ ] Windows alatt futtasd a `python ezmiez_gui.py --build` parancsot, majd az elkészült programot próbáld ki konzol nélkül. Nézd meg a gombokat és a görgetést kis kijelzőn és nagyított betűkkel is. Próbáld ki a keresést, a Ctrl és Shift kijelölést, a közös és külön célokat, a saját teendőt és a megszakítást. Mindkét nyelvű sablonnal nyisd újra az elkészült riportot Excelben.
 
-Example build commands from `MANUAL.md`:
+- [ ] A [kézikönyv](MANUAL.md) szerint építsd újra az érintett EXE-ket. Jegyezd fel a Windows, Excel, Python, openpyxl, lxml és PyInstaller verzióját.
+- [ ] Indítsd el az EXE mappájából, máshonnan, BAT-fájlból és hálózatról is. Próbálj ki szóközt, ékezetet, korlátozott írási jogot és megszakítást. Ellenőrizd a kilépési kódot, a hibaüzenetet, a sablon és a JSON tényleges helyét.
+- [ ] Menj végig egy kis valós példán a [Wide exporttól](README_WIDE_EXPORT.md) a DCL-en át az Excelig és az auditig. Mérd meg a nagy köteg memóriaigényét is. Próbáld ki az Excel mentést és újbóli megnyitást.
+- [ ] A kész EXE-k súgóját vesd össze a leírásokkal. Kérd a kezelő és a minőségügy jóváhagyását. Jelöld meg a kiadott verziót, frissítsd a változásnaplót, és próbáld ki a visszaállítást. A programokat és a sablonokat együtt tedd ki.
 
-```powershell
-python -m pip install pyinstaller
-python -m PyInstaller --onefile --console --name cpkmain .\cpkmain.py
-python -m PyInstaller --onefile --console --name rrmain .\rrmain.py
-python -m PyInstaller --onefile --console --name rr_measurement_audit .\rr_measurement_audit.py
-```
+## P1 – utána érdemes megcsinálni
 
-**Acceptance:** target Windows installation runs successfully, including templates and policy discovery; reproducible release and rollback procedure; no open release-blocking defects.
+- [ ] Minden módosításkor fusson automatikus próba a tűrésekre, mérethatárokra, mutatókra, a forrás és a színezés változatlanságára.
+- [ ] Készüljön csak olvasó sablonellenőrző. Jelezze a hiányzó lapot, hibás nevet, állandót, ütköző szabályt vagy rövid tartományt.
+- [ ] Legyen közös lista a mutatókról, határokról és a műszerenként eltérő hibakódokról. A riportból derüljön ki a verzió, a sablon, a módszer, a küszöb, a forrás és az elmentett számok elérhetősége.
+- [ ] Lehessen szűrni a jelzéseket és folytatni a félbehagyott intézkedési tervet. Egyedi döntés se vesszen el.
+- [ ] Mérjük meg az időt, a memóriaigényt és a fájlméretet 50, 859 és 1000 jellemzőnél. Ellenőrizzük a színezési határra adott figyelmeztetést minden változatban.
 
-## P1 — Recommended follow-up engineering
+## P2 – későbbi rendrakás
 
-These are proposed enhancements, not existing implemented features. Start after release blockers are resolved, or promote an item to P0 if testing demonstrates a defect.
+- [ ] Egyeztessük az angol és magyar kérdések és üzenetek jelentését.
+- [ ] Rögzítsük a csomagverziókat, a fordítás lépéseit és a sablonok ellenőrzőösszegét.
+- [ ] Nézzük meg, mely régi elnevezésekre és külön tesztpéldákra van még szükség.
 
-| Priority | Task | Acceptance criterion |
-| --- | --- | --- |
-| P1 | Add automated regression tests and CI | Syntax, tolerance policy, layout boundaries, audit metrics, source immutability and CF preservation checked on each change. |
-| P1 | Add a read-only template validator | Reports missing sheets/constants, invalid/broken references, CF coverage and conflicting rules without altering Excel. |
-| P1 | Create a metric and threshold registry | Explicit units, formula/source, boundary semantics and approved criteria; distinguish template decisions from stricter audit flags. No dependency on colours. |
-| P1 | Improve audit usability for large studies | Summaries by metric and characteristic; filter/group findings; preserve every individual flag and action; support resuming an action plan. |
-| P1 | Standardize provenance | Include template variant, method, selected thresholds, source identity/hash, script version and cache availability in audit metadata. |
-| P1 | Add format-coverage checks | Warn clearly when a report exceeds the native CF coverage; never create or modify CF from Python. |
-| P1 | Resolve applicability and sentinel handling | Document instrument-specific meaning, approved exclusion rules and how non-applicable inputs appear in every metric. |
-| P1 | Benchmark large reports | Measure runtime, memory and output size for 50, 859 and 1,000 characteristics; improve performance without altering formulas or formatting. |
-| P2 | Make bilingual user-facing outputs consistent | Review EN/HU prompts, reports and documentation for equivalent meaning. |
-| P2 | Improve release automation | Reproducible dependency versions, EXE build scripts, version metadata and template checksums. |
-| P2 | Review legacy compatibility | Decide whether to retire or retain old method-label support and whether a separately named, explicitly synthetic R&R fixture generator is needed for testing. |
+## Mit írjak fel egy próbáról?
 
-## Verification record template
+A verziót, a sablon nevét és ellenőrzőösszegét, a bemenet személyes adatok nélküli azonosítóját, a tűrésbeállítást, a gép adatait, az elvárt és kapott eredményt, a döntést, a bizonyíték helyét és az esetleges hibajegyet. Az éles mérési adat maradjon a jóváhagyott helyen, nyilvános helyre ne kerüljön.
 
-For each test, record the Git commit, template filename/hash, input identifier (sanitized), policy/configuration, environment, expected result, actual result, pass/fail, evidence location and defect reference. Store production evidence in an approved location, not in the public Git repository. Keep fixture results separate from actual quality records.
-
-## Definition of done
-
-- [ ] All P0 acceptance criteria satisfied or formally waived with a documented reason and owner.
-- [ ] No Python production script creates, deletes or resizes conditional formatting.
-- [ ] All seven Excel templates and generated reports pass numerical and visual regression checks.
-- [ ] R&R audit flags every applicable problematic metric independently, provides actionable prompts and preserves originals.
-- [ ] Documentation, executables, template distribution and repository version are synchronized.
-- [ ] Release approval, evidence and rollback point are recorded.
-
-**Immediate next action:** stage the final replacements in one test branch, then run the integrated DCL generator and template regression matrix (sections 1–3). Do not begin production deployment or mark the changelog released before the remaining P0 checks are complete.
+Akkor kezdődhet az éles használat, ha minden P0-pontot igazoltunk vagy a felelős írásban indokolta a kivételt, a hét sablon és a programok ugyanahhoz a verzióhoz tartoznak, és vissza is tudunk állni az előzőre.

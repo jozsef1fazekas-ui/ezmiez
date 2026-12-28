@@ -13,9 +13,13 @@ Az első kérdés az, hogy **hány különböző darabot mértél**. Ha száz f�
 
 ## Inkább kattintanál?
 
+Az ablakban az **F1** vagy a **101 • Súgó** gomb mutatja meg az első lépéseket. Indításkor eldöntheted, hogy a riport másolatában kérsz új lapot, vagy külön Excelben az összesítőt. Az NDC és a többi külön határ kihagyható. A **Kiugró értékek** táblán azok a mért eredmények láthatók, amelyek szokatlanul magasak a hasonló jellemzőkhöz képest.
+
 Indítsd el az [ezmiez_gui.py](ezmiez_gui.py) fájlt vagy az elkészült `Ezmiez.exe` programot. Az **Új riport** alatt választhatsz Tracey vagy Wide Excelt, DCL-fájlokat és mappákat. Ha kész a riportod, az **Excel ellenőrzése** gombbal kezdd.
 
-Sok jellemződ van? A **Közös céltartomány** az egész listára érvényes. R&R-nél például 5–9%-ot, Cpk-nál 1,70–2,00 közötti értéket kérhetsz. A megfelelő sorok maradnak. A próbaadatokat külön munkalapon találod. Ha csak pár sorra vagy kíváncsi, válaszd a **Jellemzők kiválasztása** lehetőséget. A [kézikönyvben](MANUAL.md) végigmegyünk egy példán.
+Az ablak címe **cpk+rr ( és más bullshit)**. Az új menühöz az `ezmiez_gui.py`, a `cpk_measurement_audit.py` és az `rr_measurement_audit.py` fájlt együtt frissítsd.
+
+A **Csak ellenőrzés** az alapbeállítás. Ha próbaadatot is kérsz, válaszd a **Csak az eltérők**, a **Kézi kiválasztás** vagy a **Minden értékelhető sor** módot. Ha már megfelelő jellemzőt is bevonsz, a program előbb rákérdez. A próbaadatokat külön munkalapon találod. A [kézikönyvben](MANUAL.md) végigmegyünk egy példán.
 
 ## Ha most indítod először
 

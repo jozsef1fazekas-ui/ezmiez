@@ -17,6 +17,8 @@ python ezmiez_gui.py
 
 A programhoz Python 3.10 vagy frissebb kell, a Tkinter összetevővel együtt. Az [ezmiez_gui.py](ezmiez_gui.py) és a két hozzá tartozó auditfájl ugyanabba a mappába kerüljön. A riportokhoz legyen mellettük a két generátor, az `rr_layout.py`, a közös tűrésmodul és a JSON, a két Excel-átalakító és a `dcl_groupper_for_randr.py` is. A [főoldalon](README.md) ott vannak a pontos nevek.
 
+Ha elakadtál, a főablakban nyomd meg az **F1** gombot, vagy kattints a **101 • Súgó** gombra. A rövid útmutató akkor is elérhető, ha nincs internetkapcsolat.
+
 ### Már megvan az Excel
 
 1. Kattints az **Excel ellenőrzése** gombra. Válassz R&R-t vagy Cpk-t. Egy futásban azonos típusú riportokat válassz.
@@ -24,24 +26,60 @@ A programhoz Python 3.10 vagy frissebb kell, a Tkinter összetevővel együtt. A
 3. Ha a méréseket szeretnéd átnézni, hagyd a **Csak ellenőrzés** beállítást. A Cpk minimumát üresen hagyhatod. Ilyenkor a program az egyes fájlok saját célját használja. Az R&R alapból 10%-tól jelez.
 4. A **Mentés ide** mezőben válassz mappát, aztán kattints az **Indítás** gombra. Minden futás külön könyvtárat, minden bemenet külön sorszámozott almappát kap. Két azonos nevű fájl is elfér így.
 
+### Mit írjak az indítás után megjelenő ablakba?
+
+Ha nincs külön előírásod, válaszd ki, hova kerüljön az összesítő, és kattints a **Határok kihagyása** gombra. Ez az ablak csak a további határokra vonatkozik. A főablakban megadott R&R- vagy Cpk-határ megmarad. Ha csak egy értéket szeretnél megadni, töltsd ki azt az egy mezőt, majd nyomd meg az **Indítás** gombot. A beállítás az egész listára érvényes.
+
+| Mező | Mit jelent? | Ha üresen hagyod |
+| --- | --- | --- |
+| NDC | Legalább hány csoportot tudjon megkülönböztetni a mérőrendszer? | Az audit 5-öt használ. |
+| DR, SICC | A megkülönböztethetőség további mutatói. A SICC arányszám, például 0,90. | A program kiszámolja őket, külön alsó határt nem ad hozzá. |
+| EV, AV | Az ismétlések és a mérők közötti eltérés felső határa százalékban. A study és a tűrésarány elérésekor már jelez. | A főablak R&R-határa érvényes. A varianciaarány szabálya változatlan. |
+| Cp, Cpl, Cpu | Külön minimum a teljes tűrésmezőre, az alsó és a felső oldalra. | A korábbi Cpk-ellenőrzés marad. |
+
+Ha NDC-re 7-et írsz be, és a mérésekből 4 jön ki, a program jelzi az eltérést. A számított eredmény továbbra is 4. A megadott határok az ellenőrzést szabályozzák. A próba célját a főablakban megadott sáv határozza meg.
+
+- **Új munkalap a riport másolatában** – az eddigi lapokat is megtartod. Ha később újra ellenőriznéd az eredményt, ezt válaszd.
+- **Külön Excel-fájl, a mérési lapok nélkül** – minden bemenethez saját összesítő készül. Ha próbát is kértél, a tesztlap cellánként megmutatja a forrásértéket és a próbaértéket. Erre figyelj, ha továbbküldöd a fájlt. Újabb audithoz az eredeti riportot vagy a teljes másolatot használd.
+
 R&R-nél az **Intézkedési terv áttekintése** megmutatja a jelzéseket. Kattints egy sorra, és alul elolvashatod az okot meg a javasolt teendőt. Írd be a keresőbe például az EV-t. A **Minden látható sor** gombbal egyszerre kijelölheted a találatokat. A **Javaslat elfogadása** minden sorhoz a saját javaslatát írja be. A **Saját teendő** ugyanazt a szöveget adja a kijelölt sorokhoz. Amiről még nem döntöttél, nyitott marad. Ha most csak az eredmények kellenek, indítás előtt vedd ki a pipát.
+
+### Miért szól a program, ha magas a Cpk?
+
+Tegyük fel, hogy négy hasonló ellenállásnál 2 körül jár a Cpk, az ötödiknél 9. Ez lehet valódi eredmény. Azért nézd meg, jól szerepel-e a mértékegység, a tűrés, a műszer felbontása és a kerekítés. A futás végén a **Kiugró értékek** táblában rákereshetsz a jellemző nevére és a mutatóra. Ugyanaz a jellemző több okból is szerepelhet.
+
+A program a névből felismerhető fényáramokat, ellenállásokat és kapacitásokat külön kezeli. Csak ugyanazon riport azonos határú sorait hasonlítja össze. Cpk-nál egyeznie kell a mintaszámnak, R&R-nél a feltüntetett egységnek és a külön megadott tűrésszélességnek is. Az ismeretlen vagy külön alkalmazhatósági jelölésű sorokat kihagyja az összehasonlításból. A Cpk- és a három R&R-arány mindegyike külön csoportot kap.
+
+Legalább négy **másik** érték kell. A program ezek mediánját veszi, majd hozzáadja a medián abszolút értéke, a mediántól mért abszolút eltérések mediánjának 4,4478-szerese és 0,000000001 közül a legnagyobbat. E fölött jelez. Ez egy ellenőrzési ötlet, nem jóváhagyási szabály. A név alapján felismert csoportokat ellenőrizd a rajz alapján is.
 
 ### Az egész mappára ugyanazt a célt szeretném
 
-Tegyük fel, hogy nyolc R&R-riportod van. Add hozzá a nyolc fájlt, és válaszd a **Közös céltartomány** módot. A határt hagyd 10%-on. A próba alapja legyen **MSA4 · tűrés %**, az alsó cél 5, a felső 9. A 8%-os jellemző már megfelelő, így azt a program békén hagyja. A 12%-oshoz megpróbál 5 és 9% közötti próbaeredményt előállítani. A következő eltérő jellemzőhöz másik célértéket választ.
+Tegyük fel, hogy nyolc R&R-riportod van. Add hozzá a nyolc fájlt, és válaszd a **Csak az eltérők** módot. A határt hagyd 10%-on. A próba alapja legyen **MSA4 · tűrés %**, az alsó cél 5, a felső 9. A 8%-os jellemző már megfelelő, így azt a program békén hagyja. A 12%-oshoz megpróbál 5 és 9% közötti próbaeredményt előállítani. A következő eltérő jellemzőhöz másik célértéket választ.
 
 Cpk-nál ugyanígy működik. A minimum például 1,67, a próba tartománya 1,70–2,00. A **Mag** mezőt hagyd üresen, ha nem akarod pontosan megismételni a próbát. Ugyanahhoz a bemenethez és beállításhoz például a 42-t újra megadva megismételheted a célok kiválasztását.
 
 ### Egy csoportnak más célt adnék
 
-Válaszd a **Jellemzők kiválasztása** módot. Az indítás után fájlonként megjelennek a próbára alkalmas, eltérő sorok. Mindegyik a közös tartománnyal indul.
+Válaszd a **Kézi kiválasztás** módot. Indítás után riportonként látod a próbára alkalmas sorokat. Az **Állapot** oszlop a Cpk vagy a választott R&R-mutató határa alapján jelzi, melyik sor megfelelő. Kezdetben minden sor kimarad.
 
 - Szűrj névre, vagy Ctrl és Shift segítségével válassz ki több sort. Azonos neveknél nézd meg a **Hely** oszlopot is.
 - Írd be a két új határt, majd kattints a **Beállítás a kijelöltekre** gombra. Ezt több csoporttal is megismételheted.
 - A keresés csak elrejti a többi sort. Ha tényleg kizárólag a kijelölt sorokhoz szeretnél próbaadatot, kattints a **Csak a kijelöltek** gombra. A **Kihagyás** a kijelölt sorokat veszi ki a próbából.
 - A **Próba indítása** előtt nézd meg, hány sor maradt bent. A végén jelöld ki az elkészült fájlt, és nyisd meg a **Próbaeredmények** táblát. Egymás mellett látod az eredeti értéket, a célt és a visszaszámolt próbaeredményt.
 
-A próba csak a kiválasztott mutatóra vonatkozik. A mért adatok, a statisztikai képletek és az Excel színezése megmaradnak. A külön tesztlap eredményeiből ne hozz termékjóváhagyási döntést.
+### Már megfelelő sorhoz is kérhetek próbát?
+
+Igen. A **Kézi kiválasztás** módban vedd fel a sorok közé, vagy válaszd a **Minden értékelhető sor** módot az egész listához. Például 10%-os határ mellett egy 8%-os R&R már megfelelő. Ha ehhez is kérsz próbát, a program megmutatja a riport nevét, a határt, az érintett sorokat, a mért értékeket és a kért tartományokat.
+
+- **Megfelelők kihagyása** vagy Enter – a többi kiválasztott sorral folytatod.
+- **Ezekhez is kérek próbát** – a felsorolt jellemzőkhöz is készülhet külön próbaadat. A program minden riportnál külön rákérdez, ha van ilyen sor.
+- **Megszakítás** – leállítja a futást. A korábban elkészült másolatok megmaradnak.
+
+A terminálban a kötegelt próba továbbra is kihagyja a megfelelő sorokat.
+
+A kért sáv mellett más mutatókat is ellenőrzünk. R&R-nél a kerekített próbát ugyanazzal a számítással újra végignézzük. Többek között az EV, AV, GRR, NDC, DR, SICC, a szabályozási jelzések és az elérhető összevont képesség is számít. Cpk-nál a Cp, Cpl, Cpu és Cpk mellett a szórás, a terjedelem, az átlagos mozgó terjedelem, a minőségi tartalék és a grafikon kilógó pontjainak száma is védett, ahol ezek értelmezhetők.
+
+Ha nem találunk megfelelő próbát, a sorban `NO_VALID_SAMPLE` jelenik meg. Nézd meg a **Notes** oszlopot is. Ilyenkor nem írunk ki rosszabb próbaadatot. A védelem az ellenőrzött mutatókra vonatkozik. Az átlag például elmozdulhat. A mért adatok, a statisztikai képletek és az Excel színezése megmaradnak. A külön tesztlap eredményeiből ne hozz termékjóváhagyási döntést.
 
 ### Még csak a forrásaim vannak meg
 

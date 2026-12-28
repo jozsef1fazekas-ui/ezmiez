@@ -2,6 +2,20 @@
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
+## Mi változott az ablakban?
+
+Az új cím **cpk+rr ( és más bullshit)**. A felső sáv mérőskálát kapott. A sárga gombok mutatják, hogy éppen melyik feladaton dolgozol.
+
+Most már megfelelő Cpk- és R&R-sorhoz is kérhetsz próbaadatot. Kijelölhetsz néhány sort, vagy bevonhatod az összes értékelhető jellemzőt. A program külön megmutatja, melyik érte már el a határt. Te döntesz, hogy ezekkel is folytatod-e. A jóváhagyás után is érvényesek a többi mutatóra vonatkozó ellenőrzések. Az eredeti mérések megmaradnak.
+
+## Mi segít az auditnál?
+
+- **101 • Súgó** – az F1 gombbal is előhívhatod a magyar útmutatót.
+- Indításkor külön határt adhatsz az NDC, DR, SICC, EV és AV mutatóknak, Cpk-nál a Cp, Cpl és Cpu értékeknek. Az üres mezők a megszokott ellenőrzést hagyják érvényben.
+- Az eredményt új lapon kérheted a riport másolatában, vagy külön Excelben, a mérési lapok nélkül. A választás a teljes futásra érvényes.
+- A program jelzi a hasonló fényáramok, ellenállások és kapacitások közül kiugró Cpk- és R&R-értékeket. Az összehasonlítás az eredeti adatokat használja.
+- A kerekített próbát a többi védett mutatóval is összevetjük. Ha valamelyik rosszabb lenne, a program elveti a jelöltet. A [kézikönyvben](MANUAL.md) megtalálod a részleteket.
+
 ## Egy ablakból indíthatod a riportot és az ellenőrzést
 
 Az [ezmiez_gui.py](ezmiez_gui.py) összefogja a Cpk és az R&R programjait. Kész Excel-riportot is hozzáadhatsz, vagy indulhatsz Tracey és Wide exportból, DCL-fájlokból, illetve előre rendezett mappákból. A [kézikönyvben](MANUAL.md) megtalálod az indítást és a Windowsos EXE elkészítését.
@@ -22,7 +36,7 @@ Az összesítést az új másolat `RR AUDIT` lapján találod. Ha egy már ellen
 
 ## Több riport kipróbálása egyszerre
 
-Az R&R-nél százalékban, a Cpk-nál indexértékben adhatod meg a próba tartományát. A program a megfelelő sorokat békén hagyja. A többi értékelhető sorhoz különböző célértékeket választ. A próbaadatokat külön tesztlapra írja. A [kézikönyvben](MANUAL.md) mindkettőre találsz példát.
+Az R&R-nél százalékban, a Cpk-nál indexértékben adhatod meg a próba tartományát. A **Csak az eltérők** mód kihagyja a megfelelő sorokat. A többiekhez különböző célértékeket választ. A próbaadatokat külön tesztlapra írja. A [kézikönyvben](MANUAL.md) mindkettőre találsz példát.
 
 ## Excel-sablonok
 
@@ -52,6 +66,6 @@ Kapcsolók nélkül terminálban a B gombbal választhatod. A `--batch` egyszer 
 - A három Cpk-próbariport mindegyikében hat eltérő értéket kaptunk 1,70 és 2,00 között. Egy megfelelő sor változatlan maradt, egyhez nem sikerült megfelelő próbasort készíteni.
 - A mentett, kerekített adatokból újraszámoltuk a mutatókat. Kipróbáltuk az ismételt futást, a kérdéseket és a hibás tartományokat is. A korábbi munkalapok XML-tartalma változatlan maradt.
 
-A próba csak a kiválasztott mutatóról szól. A mért eredményeket a fenti táblázatban látod.
+A célsáv a kiválasztott mutatóra érvényes. A többi védett mutató romlása kizárja a próbasort. A mért eredményeket a fenti táblázatban látod.
 
 A [teendők között](TODO.md) megtalálod a további ellenőrzéseket, köztük az asztali Excelben és a Windowsos gépen elvégzendő próbákat.

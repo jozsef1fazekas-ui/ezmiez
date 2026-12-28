@@ -20,6 +20,7 @@ import secrets
 from tempfile import TemporaryDirectory
 from cpk_measurement_audit import (
     append_summary, audit_xml, batch_options, batch_rng, planned_trials,
+    separate_summary, peer_warnings, peer_note,
     read_band, resolution as decimal_places, stored_round,
 )
 
@@ -57,7 +58,41 @@ def rr_score(values, k, basis, width):
     return pct(grr if legacy else k[239]*grr, width)
 
 
-def rr_sample(core, original, k, basis, width, band, aim, rng, increment):
+def regression_reason(before, after):
+    """Compare two runs of the same audit, ignoring formula cache and peer annotations."""
+    higher = {'NDC', 'Unrounded NDC', 'DR', 'SICC', 'Means outside Xbar limits %',
+              'Pooled capability ratio', 'PV study %', 'PV contribution %'}
+    lower = {'EV sigma','AV sigma','GRR sigma','Average range','Operator mean difference',
+             'EMP retest sigma','EMP possible error','Effective decision increment',
+             'Pooled sample SD','Legacy EV (5.15 sigma method)','Legacy AV (5.15 sigma method)',
+             'Legacy GRR (5.15 sigma method)','Derived legacy study % (not template acceptance metric)'}
+    ranking = {'PASS':0,'INFO':0,'REVIEW':1,'FLAG':2,'UNDEFINED':3}
+    index = {(r['metric'],r['cell']): r for r in after}
+    for old in before:
+        name = old['metric']
+        if name.endswith(' cache comparison') or old['status']=='N/A':
+            continue
+        new = index.get((name,old['cell']))
+        if not new or new['status']=='N/A' or ranking[new['status']] > ranking[old['status']]:
+            return name
+        a, b = num(old['value']), num(new['value'])
+        if a is None:
+            continue
+        if b is None or not math.isfinite(b):
+            return name
+        if math.isclose(a,b,rel_tol=1e-12):
+            continue
+        if name in higher and b<a:
+            return name
+        if (name in lower or old['criterion']=='= 0' or
+                name.startswith(('EV ', 'AV ', 'GRR ', 'Legacy EV ', 'Legacy AV ', 'Legacy GRR '))) and b>a:
+            return name
+        if name.endswith(' deviation') and abs(b)>abs(a):
+            return name
+    return None
+
+
+def rr_sample(core, original, k, basis, width, band, aim, rng, increment, guard):
     """Scale deviations within each part. Keep the 10 part identities and trial order."""
     centers = [st.mean(core[p::10]) for p in range(10)]
     digits = decimal_places(core)
@@ -65,6 +100,8 @@ def rr_sample(core, original, k, basis, width, band, aim, rng, increment):
     best = None
     if basis == "study" and (original >= 100 or min(centers) == max(centers)):
         return None  # Cannot create discrimination from zero part spread.
+    if original <= 0 or low > original:
+        return None
     for attempt in range(36):
         target = aim if not attempt else rng.uniform(low, high)
         scale = target / original
@@ -86,6 +123,8 @@ def rr_sample(core, original, k, basis, width, band, aim, rng, increment):
         score = rr_score(values, k, basis, width)
         if score is None or not low <= score <= high:
             continue
+        if score > original or not guard(values):
+            continue
         if best is None or abs(score-aim) < abs(best[0]-aim):
             best = score, values
         if abs(score-aim) <= (high-low)*.01:
@@ -93,8 +132,14 @@ def rr_sample(core, original, k, basis, width, band, aim, rng, increment):
     return best
 
 
-def simulate(a, k, cols, get, records, suppressed, bad_formula, digest):
+def simulate(a, k, cols, get, records, suppressed, bad_formula, digest, evaluate):
     metric = BASIS[a.basis]
+    a.pass_rule = f"{metric} < {a.max_rr:g}%"
+    allow_pass = callable(getattr(a,"confirm_conforming",None))
+    baseline = defaultdict(list)
+    for record in records:
+        if not record['metric'].startswith("Peer review"):
+            baseline[record['column']].append(record)
     scores = {r["column"]: r["value"] for r in records if r["metric"] == metric}
     rng = batch_rng(a.seed, digest)
     summary, jobs, trace = [], [], []
@@ -115,7 +160,8 @@ def simulate(a, k, cols, get, records, suppressed, bad_formula, digest):
             continue
         if original < a.max_rr:
             row[6] = "PASS"
-            continue
+            if not allow_pass or original <= 0:
+                continue
         lo, hi = num(get(2,c)), num(get(3,c))
         width = hi-lo if lo is not None and hi is not None and hi>lo else None
         override, increment = num(get(288,c)), num(get(320,c))
@@ -127,15 +173,28 @@ def simulate(a, k, cols, get, records, suppressed, bad_formula, digest):
         if get(320,c) not in (None,"") and (increment is None or increment<=0):
             row[7] += " | Verify resolution"
             continue
-        jobs.append((row, core, width, increment))
-    for (row, core, width, increment), band, aim in planned_trials(
+        jobs.append((row, core, width, increment, c))
+    for (row, core, width, increment, c), band, aim in planned_trials(
             a, jobs, rng, study=a.basis == "study"):
         low, high = band
         row[4] = aim
-        result = rr_sample(core, row[3], k, a.basis, width, band, aim, rng, increment)
+        rejected = Counter()
+        def guard(values):
+            trial = []
+            evaluate(c, trial, values)
+            reason = regression_reason(baseline[row[1]], trial)
+            if reason:
+                rejected[reason] += 1
+            return not reason
+        result = rr_sample(core, row[3], k, a.basis, width, band, aim, rng, increment, guard)
         if result is None:
             row[6] = "NO_VALID_SAMPLE"
-            row[7] += " | Check precision, part spread and requested interval"
+            if rejected:
+                row[7] += " | Protected statistics: " + ", ".join(rejected)
+            elif low > row[3]:
+                row[7] += " | Requested band would increase GRR"
+            else:
+                row[7] += " | Check precision, part spread and requested interval"
             continue
         achieved, values = result
         row[5:7] = achieved, "SYNTHETIC_VALIDATED"
@@ -146,12 +205,14 @@ def simulate(a, k, cols, get, records, suppressed, bad_formula, digest):
     headers = ["Characteristic","Column","Core range","Original GRR %","Random aim %","Synthetic GRR %","Status","Notes"]
     label = ("Test ranges (%) in Notes." if getattr(a, "choose_ranges", None)
              else f"Synthetic range [{a.band[0]}, {a.band[1]}] %.")
-    description = (f"{metric} >= {a.max_rr:g} only. {label} "
-                   "Validation applies to this metric only. Supplementary readings unchanged.")
+    scope = (f"{a.pass_rule} requires confirmation." if allow_pass else
+             f"{metric} >= {a.max_rr:g} only.")
+    description = (f"{scope} {label} "
+                   "Trial also checked for worsening audit metrics. Supplementary readings unchanged.")
     return audit_xml(summary, headers, a.seed, trace, digest, description)
 
 
-def summary_copy(source, digest, destination, records, grouped, checks, method, target, actions, simulation=None):
+def summary_copy(source, digest, destination, records, grouped, checks, method, target, actions, simulation=None, separate=False):
     """Write only a new worksheet, leaving the complete source package intact."""
     book = Workbook(write_only=True)
     sheet = book.create_sheet("RR AUDIT")
@@ -189,7 +250,12 @@ def summary_copy(source, digest, destination, records, grouped, checks, method, 
     book.save(stream)
     with ZipFile(stream) as package:
         xml = package.read("xl/worksheets/sheet1.xml")
-    if simulation is None:
+    if separate:
+        sheets = [("RR AUDIT",xml)]
+        if simulation is not None:
+            sheets.append(("RR SYNTHETIC TEST",simulation))
+        title = separate_summary(source,destination,digest,sheets)
+    elif simulation is None:
         title = append_summary(source, destination, digest, "RR AUDIT", xml)
     else:
         with TemporaryDirectory(dir=destination.parent) as tmp:
@@ -271,17 +337,21 @@ def audit(source,a):
                     if row[c-1].data_type=='f': bad_formula[c].append(r)
         finally: fw.close()
         records=[]; grouped=defaultdict(list); cache_checks=Counter()
-        for c in cols:
+        def evaluate(c, records, trial=None):
             letter=get_column_letter(c); name=str(get(1,c)); lo,hi=num(get(2,c)),num(get(3,c))
             override=num(get(288,c)); resolution=num(get(320,c)); independent=num(get(324,c))
             width=override if override is not None and override>0 else hi-lo if lo is not None and hi is not None and hi>lo else None
             v=[num(get(r,c)) if r not in bad_formula[c] else None for r in range(5,105)]
+            if trial is not None:
+                v[:90] = trial
             raw=[x for x in v if x is not None];core=v[:90]; n=sum(x is not None for x in core)
             def emit(row,metric,value,status='INFO',criterion='',action='',detail='',compare=True):
                 label=get(row,5) if isinstance(row,int) else None
                 cache=get(row,c) if isinstance(row,int) else None
                 rec=dict(characteristic=name,column=letter,cell=f'{letter}{row}' if isinstance(row,int) else row,metric=metric,template_label=label or '',value=value,status=status,criterion=criterion,recommended_action=action,detail=detail,cached_value=cache if compare else '',cache_status='NOT_CHECKED')
                 records.append(rec)
+                if trial is not None:
+                    return
                 if status in ('FLAG','REVIEW','UNDEFINED'): grouped[c].append(rec)
                 # Compare numerical recalculation against stored formula cache. Percent rows use Excel fractions.
                 if compare and isinstance(row,int) and num(value) is not None:
@@ -295,6 +365,8 @@ def audit(source,a):
                         mismatch=dict(rec,metric=metric+' cache comparison',status='REVIEW',criterion='Recalculated value equals saved result',recommended_action='Open in Excel, recalculate and verify formulas/source mapping before relying on report.',detail=f'Recalculated={value}; cached={cached*scale}')
                         records.append(mismatch);grouped[c].append(mismatch)
             def high(row,label,value,limit,action,na=False):
+                if label.startswith(("EV ", "AV ", "Legacy EV ", "Legacy AV ")) and not label.endswith("contribution %"):
+                    limit = getattr(a, "extra_limits", {}).get(label.removeprefix("Legacy ")[:2], limit)
                 status='N/A' if value is None and na else 'UNDEFINED' if value is None else 'FLAG' if value>=limit else 'PASS'
                 emit(row,label,value,status,f'< {limit:g}',action)
             def low(row,label,value,limit,action): emit(row,label,value,'UNDEFINED' if value is None else 'FLAG' if value<limit else 'PASS',f'>= {limit:g}',action)
@@ -306,7 +378,7 @@ def audit(source,a):
                 if bad_formula[c]:
                     emit('input','Formula-valued input',len(bad_formula[c]),'FLAG','Literal observations only',
                          'Recover verified original measurements.',str(bad_formula[c]),False)
-                continue
+                return
             if get(264,5) and (target is None or target<=0):
                 emit('GRAPHIQUES MSA!B2','Capability target',target,'REVIEW','Positive approved target',
                      'Verify the configured capability target and recalculate in Excel.',compare=False)
@@ -355,7 +427,7 @@ def audit(source,a):
             if n!=90:
                 for row in list(range(117,159))+list(range(290,313))+[321,322,325,326]:
                     emit(row,get(row,5) or 'Study result unavailable',None,'N/A','Complete 90-reading study first',compare=False)
-                continue
+                return
             groups=[[core[o*30+t*10+p] for t in range(3)] for o in range(3) for p in range(10)]
             means=[st.mean(g) for g in groups]; ranges=[max(g)-min(g) for g in groups]
             ops=[st.mean(means[o*10:o*10+10]) for o in range(3)];opr=[st.mean(ranges[o*10:o*10+10]) for o in range(3)]
@@ -424,6 +496,27 @@ def audit(source,a):
                     if label=='PV':info(ref,'Legacy PV tolerance %',ratio)
                     else:high(ref,f'Legacy {label} tolerance %',ratio,a.max_rr,repeat if label=='EV' else repro if label=='AV' else general,lw is None)
             info('QS9000','Derived legacy study % (not template acceptance metric)',pct(lg,lt))
+        peers = []
+        by_letter = {}
+        for c in cols:
+            start = len(records)
+            evaluate(c,records)
+            letter = get_column_letter(c)
+            by_letter[letter] = c
+            context = (str(get(4,c) or "").strip(), num(get(2,c)), num(get(3,c)), num(get(288,c)))
+            for rec in records[start:]:
+                if rec['metric'] in BASIS.values() and num(rec['value']) is not None:
+                    peers.append((letter,rec['characteristic'],rec['metric'],rec['value'],context))
+        a.peer_alerts = list(peer_warnings(peers))
+        for warning in a.peer_alerts:
+            letter = warning['key']
+            finding = dict(characteristic=warning['name'],column=letter,cell=letter,
+                metric="Peer review / "+warning['metric'],template_label="",value=warning['value'],
+                status="REVIEW",criterion=f"Peer alert above {warning['ceiling']:.6g}",
+                recommended_action="Check units, limits, resolution and operator setup against comparable parts.",
+                detail=peer_note(warning),cached_value="",cache_status="NOT_CHECKED")
+            records.append(finding)
+            grouped[by_letter[letter]].append(finding)
         # Write every metric, not just failures, before prompting.
         out=a.output_dir or source.parent
         if a.batch and a.output_dir and a.input.is_dir():
@@ -447,8 +540,8 @@ def audit(source,a):
         actions={}
         def finish():
             dest=report.with_name(report.name[:-len('_FULL_AUDIT.csv')]+'_AUDITED.xlsx')
-            simulation = simulate(a,k,cols,get,records,suppressed,bad_formula,digest) if a.batch else None
-            summary_copy(source,digest,dest,records,grouped,cache_checks,method,target,actions,simulation)
+            simulation = simulate(a,k,cols,get,records,suppressed,bad_formula,digest,evaluate) if a.batch else None
+            summary_copy(source,digest,dest,records,grouped,cache_checks,method,target,actions,simulation,getattr(a,"separate",False))
         review = getattr(a, "review_actions", None)
         if review and grouped:
             # A single table can plan multiple findings without merging their criteria.

@@ -96,20 +96,40 @@ def read_band(parser, args, percent=False):
 def planned_trials(args, jobs, rng, *, study=False):
     """Offer only eligible rows to an optional UI. Use Excel positions as unique keys."""
     selector = getattr(args, "choose_ranges", None)
+    # The chosen metric can pass even if a different diagnostic needs review.
+    args.conforming_keys = {job[0][1] for job in jobs if job[0][6] in ("PASS", "REVIEW")}
     candidates = [(job[0][1], job[0][0], job[0][3]) for job in jobs]
     ranges = selector(candidates, args.band) if selector and jobs else None
-    groups = {}
+    if selector and ranges is None:
+        raise ValueError("No selection received")
+    pending, passing = [], []
     for job in jobs:
         row = job[0]
+        conforming = row[1] in args.conforming_keys
         band = args.band if ranges is None else ranges.get(row[1])
         if band is None:
-            row[6] = "SKIPPED"
+            if not conforming:
+                row[6] = "SKIPPED"
             row[7] += " | Excluded from test by user"
             continue
         low, high = map(float, band)
         if not (0 < low < high and math.isfinite(high)) or (study and high >= 100):
             raise ValueError("Invalid characteristic target range")
-        groups.setdefault((low, high), []).append(job)
+        if conforming:
+            passing.append((row[1],row[0],row[3],low,high))
+        pending.append((job,(low,high),conforming))
+    confirm = getattr(args, "confirm_conforming", None)
+    approved = bool(passing and confirm and confirm(passing) is True)
+    groups = {}
+    for job, band, conforming in pending:
+        row = job[0]
+        if conforming:
+            row[7] += " | Original metric PASS"
+            if not approved:
+                row[7] += " | Simulation declined"
+                continue
+            row[7] += " | Simulation explicitly confirmed"
+        groups.setdefault(band, []).append(job)
     for band, group in groups.items():
         for job, aim in zip(group, batch_targets(len(group), band, rng)):
             if selector:
@@ -130,13 +150,117 @@ def batch_rng(seed, digest):
     return random.Random(f"{seed}:{digest}")
 
 
-def batch_sample(values, lo, hi, digits, band, aim, rng):
+def separate_summary(source, dest, digest, sheets):
+    """Build a clean workbook from just the new audit XML, without loading source sheets."""
+    from io import BytesIO
+    from openpyxl import Workbook
+    if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+        raise RuntimeError("Source changed during audit")
+    book = Workbook()
+    book.remove(book.active)
+    parts = {}
+    for i, (name, data) in enumerate(sheets, 1):
+        book.create_sheet(name)
+        parts[f"xl/worksheets/sheet{i}.xml"] = data
+    stream = BytesIO()
+    book.save(stream)
+    with dest.open("xb") as file:
+        try:
+            with zipfile.ZipFile(stream) as template, zipfile.ZipFile(file, "w") as out:
+                for info in template.infolist():
+                    out.writestr(info, parts.pop(info.filename) if info.filename in parts
+                                 else template.read(info.filename))
+            if parts or hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+                raise RuntimeError("Could not verify audit export")
+        except BaseException:
+            file.close()
+            dest.unlink(missing_ok=True)
+            raise
+    return " + ".join(name for name, _ in sheets)
+
+
+def peer_family(name):
+    """Conservative component recognition. Do not mix unknown measurement families."""
+    s = str(name).casefold()
+    if re.search(r'(?:^|[^a-z])na(?:$|[^a-z])|_na', s):
+        return None
+    if re.search(r'flux|fényáram|fenyaram|lumen', s):
+        return "LED flux"
+    if re.search(r'capacit|kapacit|kondenz|(?:^|[^a-z0-9])c[ #_-]*\d', s):
+        return "Capacitance"
+    if re.search(r'resistan|ellenáll|ellenall|ohm|Ω|(?:^|[^a-z0-9])r[ #_-]*\d', s):
+        return "Resistance"
+    return None
+
+
+def peer_warnings(entries):
+    """One-sided, leave-one-out heuristic. Never changes pass/fail or sample selection."""
+    groups = {}
+    for key, name, metric, value, context in entries:
+        family = peer_family(name)
+        if family and number(value) is not None:
+            groups.setdefault((family, metric, context), []).append((key, name, value))
+    for (family, metric, context), group in groups.items():
+        if len(group) < 5:
+            continue
+        for key, name, value in group:
+            peers = [v for k, _, v in group if k != key]
+            if len(peers) < 4:
+                continue
+            median = st.median(peers)
+            mad = st.median(abs(v - median) for v in peers)
+            ceiling = median + max(abs(median), 4.4478 * mad, 1e-9)
+            if value > ceiling:
+                yield dict(key=key, name=name, family=family, metric=metric, value=value,
+                           median=median, count=len(peers), ceiling=ceiling)
+
+
+def peer_note(w):
+    return (f"PEER REVIEW: {w['family']} / {w['metric']} {w['value']:.6g}, "
+            f"median {w['median']:.6g} (n={w['count']}), alert above {w['ceiling']:.6g}. "
+            "Check units, limits, resolution and source readings.")
+
+
+def cpk_stats(values, lo, hi, chart_target=None):
+    """Metrics with a meaningful direction. Negated losses are better when larger."""
+    mean, sd = st.mean(values), st.stdev(values)
+    if sd <= 0:
+        return {}
+    result = {"Cpk": capability(values, lo, hi), "-SD": -sd,
+              "-range": min(values)-max(values),
+              "-moving range": -st.mean(abs(a-b) for a,b in zip(values, values[1:]))}
+    if lo is not None:
+        result["Cpl"] = (mean-lo)/(3*sd)
+    if hi is not None:
+        result["Cpu"] = (hi-mean)/(3*sd)
+    if lo is not None and hi is not None:
+        result["Cp"] = (hi-lo)/(6*sd)
+    distance = min(d for d in (mean-lo if lo is not None else None,
+                               hi-mean if hi is not None else None) if d is not None)
+    result["CQ"] = distance-3*sd
+    half = distance/chart_target if chart_target else 3*sd
+    if half > 0:
+        result["-chart signals"] = -sum(abs(x-mean)>half for x in values)
+    return result
+
+
+def preserves_cpk(before, trial, lo, hi, chart_target=None):
+    after = cpk_stats(trial, lo, hi, chart_target)
+    return bool(before) and all(k in after and math.isfinite(after[k]) and
+        (after[k] >= v or math.isclose(after[k], v, rel_tol=1e-12))
+        for k, v in before.items())
+
+
+def batch_sample(values, lo, hi, digits, band, aim, rng, chart_target=None):
     """Accept only rounded samples whose independently computed Cpk lies in band."""
     low, high = band
     step = 10.0 ** (-digits)
     if lo is not None and hi is not None and hi-lo < step:
         return None
     best = None
+    before = cpk_stats(values, lo, hi, chart_target)
+    if not before or high < before["Cpk"]:
+        return None
     for attempt in range(80):
         if lo is not None and hi is not None:
             center = lo + (hi-lo)*rng.uniform(.40, .60)
@@ -160,6 +284,8 @@ def batch_sample(values, lo, hi, digits, band, aim, rng):
             continue
         achieved = capability(sample_values, lo, hi)
         if achieved is None or not low <= achieved <= high:
+            continue
+        if not preserves_cpk(before, sample_values, lo, hi, chart_target):
             continue
         if best is None or abs(achieved-aim) < abs(best[0]-aim):
             best = achieved, sample_values
@@ -458,7 +584,7 @@ def capability(values, lo, hi):
     return min(limits)
 
 
-def sample(values, lo, hi, digits, target, rng):
+def sample(values, lo, hi, digits, target, rng, chart_target=None):
     """Existing target-based simulation; output is used only on the audit tab."""
     n = len(values)
     if n < 2 or (lo is None and hi is None) or (lo is not None and hi is not None and hi <= lo):
@@ -477,6 +603,7 @@ def sample(values, lo, hi, digits, target, rng):
         center = bound + margin if lo is not None else bound - margin
     scale = margin / (3 * aim)
     best = None
+    before = cpk_stats(values, lo, hi, chart_target)
     def consider(v):
         nonlocal best
         if resolution(v) > digits:
@@ -484,7 +611,7 @@ def sample(values, lo, hi, digits, target, rng):
         if (lo is not None and min(v) < lo) or (hi is not None and max(v) > hi):
             return
         c = capability(v, lo, hi)
-        if c is not None and c >= target:
+        if c is not None and c >= target and preserves_cpk(before, v, lo, hi, chart_target):
             key = lambda score: (score > target + band, abs(score - aim))
             if best is None or key(c) < key(best[0]):
                 best = (c, v)
@@ -547,6 +674,11 @@ def process_report(args, source, dest):
         threshold = args.threshold if args.threshold is not None else workbook_target
         default_target = args.default_target if args.default_target is not None else threshold + 0.02
         records, jobs, lineage = [], [], []
+        args.pass_rule = f"Cpk ≥ {threshold:g}"
+        allow_pass = args.batch and callable(getattr(args, "confirm_conforming", None))
+        peers = []
+        chart_target = workbook_target if configurable else None
+        extra_limits = getattr(args, "extra_limits", {})
         print(f"\n{source.name} | Cpk non-conformity: < {threshold:g}")
         print("SYNTHETIC TEST ONLY. Simulation values go to the extra audit sheet, never to the report's measurement cells.")
         rws = raw[ws.title]
@@ -579,12 +711,32 @@ def process_report(args, source, dest):
             rec = [str(name), row, span, original, None, None,
                    "NOT_EVALUABLE" if original is None else "PASS" if original >= threshold else "PENDING",
                    f"Audit threshold={threshold:g}; workbook target={workbook_target:g}"]
+            if original is not None:
+                peers.append((row, name, "Cpk", original, (lo, hi, len(vals))))
+                if extra_limits:
+                    stats = cpk_stats(vals, lo, hi, chart_target)
+                    for metric, minimum in extra_limits.items():
+                        value = stats.get(metric)
+                        if value is None:
+                            rec[7] += f" | {metric} N/A"
+                        else:
+                            failed = value < minimum
+                            rec[7] += f" | {metric}={value:.6g} min={minimum:g} " + ("FLAG" if failed else "PASS")
+                            if failed and rec[6]=="PASS":
+                                rec[6]="REVIEW"
             records.append(rec)
-            if rec[6] == "PENDING":
+            if rec[6] == "PENDING" or (allow_pass and rec[6] in ("PASS", "REVIEW")):
                 jobs.append((rec, indices, vals, lo, hi))
+        alerts = list(peer_warnings(peers))
+        by_row = {r[1]: r for r in records}
+        for alert in alerts:
+            by_row[alert["key"]][7] += " | " + peer_note(alert)
+        args.peer_alerts = alerts
+        if alerts:
+            print("High peer results for review:", len(alerts))
         raw.close()
         raw = None
-        print(f"Found {len(jobs)} deviating characteristics of {len(records)}.")
+        print(f"Found {len(jobs)} candidates among {len(records)} characteristics.")
         if getattr(args, "audit_only", False):
             for rec, *_ in jobs:
                 rec[6] = "FLAG"
@@ -594,12 +746,12 @@ def process_report(args, source, dest):
             for (rec, indices, vals, lo, hi), band, aim in planned_trials(args, jobs, rng):
                 low, high = band
                 digits = resolution(vals)
-                result = batch_sample(vals, lo, hi, digits, band, aim, rng)
+                result = batch_sample(vals, lo, hi, digits, band, aim, rng, chart_target)
                 rec[4] = aim
                 rec[7] += f"; synthetic Cpk range [{low}, {high}]; {digits} decimal places"
                 if result is None:
                     rec[6] = "NO_VALID_SAMPLE"
-                    rec[7] += "; no in-range sample found at source precision"
+                    rec[7] += "; no in-range sample retained at source precision without worsening protected statistics"
                     continue
                 achieved, generated = result
                 rec[5:7] = achieved, "SYNTHETIC_VALIDATED"
@@ -618,7 +770,7 @@ def process_report(args, source, dest):
                 if target is None:
                     rec[6] = "SKIPPED"
                     break
-                result = sample(vals, lo, hi, digits, target, rng)
+                result = sample(vals, lo, hi, digits, target, rng, chart_target)
                 if result is None:
                     print("No validated sample at this precision. Choose another target or skip.")
                     continue
@@ -645,10 +797,16 @@ def process_report(args, source, dest):
                 label = "Synthetic Cpk intervals in Notes."
             else:
                 label = f"Synthetic Cpk interval [{args.band[0]}, {args.band[1]}]."
-            description = (f"{label} Original Cpk below {threshold:g} only. "
-                           "PASS rows use original data. Validation checks the requested interval only.")
-            title = append_summary(source, dest, source_digest, AUDIT_TITLE,
-                                   audit_xml(records, headers, seed, lineage, source_digest, description))
+            scope = ("Conforming trials require confirmation." if allow_pass else
+                     f"Original Cpk below {threshold:g} only.")
+            description = (f"{label} {scope} "
+                           "PASS rows use original data. Only trials preserving the protected Cpk statistics are retained.")
+            xml = audit_xml(records, headers, seed, lineage, source_digest,
+                            f"{source.name} | {description}")
+            if getattr(args, "separate", False):
+                title = separate_summary(source, dest, source_digest, [(AUDIT_TITLE, xml)])
+            else:
+                title = append_summary(source, dest, source_digest, AUDIT_TITLE, xml)
         else:
             title = marked_copy(wb, ws, records, HEADERS, dest, seed, source, lineage)
         print("\nResult:", dict(Counter(r[6] for r in records)))
