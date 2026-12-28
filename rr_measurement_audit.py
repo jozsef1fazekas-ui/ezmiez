@@ -19,7 +19,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 import secrets
 from tempfile import TemporaryDirectory
 from cpk_measurement_audit import (
-    append_summary, audit_xml, batch_options, batch_rng, batch_targets,
+    append_summary, audit_xml, batch_options, batch_rng, planned_trials,
     read_band, resolution as decimal_places, stored_round,
 )
 
@@ -128,10 +128,11 @@ def simulate(a, k, cols, get, records, suppressed, bad_formula, digest):
             row[7] += " | Verify resolution"
             continue
         jobs.append((row, core, width, increment))
-    low, high = a.band
-    for (row, core, width, increment), aim in zip(jobs, batch_targets(len(jobs), a.band, rng)):
+    for (row, core, width, increment), band, aim in planned_trials(
+            a, jobs, rng, study=a.basis == "study"):
+        low, high = band
         row[4] = aim
-        result = rr_sample(core, row[3], k, a.basis, width, a.band, aim, rng, increment)
+        result = rr_sample(core, row[3], k, a.basis, width, band, aim, rng, increment)
         if result is None:
             row[6] = "NO_VALID_SAMPLE"
             row[7] += " | Check precision, part spread and requested interval"
@@ -143,7 +144,9 @@ def simulate(a, k, cols, get, records, suppressed, bad_formula, digest):
                           f"SYNTHETIC TEST ONLY | {row[0]} | {metric} [{low}, {high}]"])
     print("Synthetic test results:", dict(Counter(r[6] for r in summary)), "seed:", a.seed)
     headers = ["Characteristic","Column","Core range","Original GRR %","Random aim %","Synthetic GRR %","Status","Notes"]
-    description = (f"{metric} >= {a.max_rr:g} only. Synthetic range [{low}, {high}] %. "
+    label = ("Test ranges (%) in Notes." if getattr(a, "choose_ranges", None)
+             else f"Synthetic range [{a.band[0]}, {a.band[1]}] %.")
+    description = (f"{metric} >= {a.max_rr:g} only. {label} "
                    "Validation applies to this metric only. Supplementary readings unchanged.")
     return audit_xml(summary, headers, a.seed, trace, digest, description)
 
@@ -446,6 +449,24 @@ def audit(source,a):
             dest=report.with_name(report.name[:-len('_FULL_AUDIT.csv')]+'_AUDITED.xlsx')
             simulation = simulate(a,k,cols,get,records,suppressed,bad_formula,digest) if a.batch else None
             summary_copy(source,digest,dest,records,grouped,cache_checks,method,target,actions,simulation)
+        review = getattr(a, "review_actions", None)
+        if review and grouped:
+            # A single table can plan multiple findings without merging their criteria.
+            findings = [r for group in grouped.values() for r in group]
+            choices = review(findings)
+            fields = ["characteristic", "column", "cell", "metric", "value", "status",
+                      "criterion", "recommended_action", "detail", "decision", "user_action"]
+            with plan.open("w", encoding="utf-8-sig", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
+                writer.writeheader()
+                for index, finding in enumerate(findings):
+                    decision, action = choices.get(index, ("UNREVIEWED", ""))
+                    if decision not in ("PLANNED", "DEFERRED", "UNREVIEWED"):
+                        raise ValueError("Invalid corrective action decision")
+                    actions[id(finding)] = decision, action
+                    writer.writerow(dict(finding, decision=decision, user_action=action))
+            finish()
+            return
         if a.non_interactive or a.batch:
             finish()
             return

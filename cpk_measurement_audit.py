@@ -93,6 +93,30 @@ def read_band(parser, args, percent=False):
     args.band = low, high
 
 
+def planned_trials(args, jobs, rng, *, study=False):
+    """Offer only eligible rows to an optional UI. Use Excel positions as unique keys."""
+    selector = getattr(args, "choose_ranges", None)
+    candidates = [(job[0][1], job[0][0], job[0][3]) for job in jobs]
+    ranges = selector(candidates, args.band) if selector and jobs else None
+    groups = {}
+    for job in jobs:
+        row = job[0]
+        band = args.band if ranges is None else ranges.get(row[1])
+        if band is None:
+            row[6] = "SKIPPED"
+            row[7] += " | Excluded from test by user"
+            continue
+        low, high = map(float, band)
+        if not (0 < low < high and math.isfinite(high)) or (study and high >= 100):
+            raise ValueError("Invalid characteristic target range")
+        groups.setdefault((low, high), []).append(job)
+    for band, group in groups.items():
+        for job, aim in zip(group, batch_targets(len(group), band, rng)):
+            if selector:
+                job[0][7] += f" | Test range [{band[0]}, {band[1]}]"
+            yield job, band, aim
+
+
 def batch_targets(count, band, rng):
     """Shuffle evenly distributed random targets across the requested interval."""
     low, high = band
@@ -561,13 +585,16 @@ def process_report(args, source, dest):
         raw.close()
         raw = None
         print(f"Found {len(jobs)} deviating characteristics of {len(records)}.")
+        if getattr(args, "audit_only", False):
+            for rec, *_ in jobs:
+                rec[6] = "FLAG"
+            jobs.clear()
         if args.batch:
             rng = batch_rng(seed, source_digest)
-            aims = batch_targets(len(jobs), args.band, rng)
-            low, high = args.band
-            for (rec, indices, vals, lo, hi), aim in zip(jobs, aims):
+            for (rec, indices, vals, lo, hi), band, aim in planned_trials(args, jobs, rng):
+                low, high = band
                 digits = resolution(vals)
-                result = batch_sample(vals, lo, hi, digits, args.band, aim, rng)
+                result = batch_sample(vals, lo, hi, digits, band, aim, rng)
                 rec[4] = aim
                 rec[7] += f"; synthetic Cpk range [{low}, {high}]; {digits} decimal places"
                 if result is None:
@@ -609,10 +636,16 @@ def process_report(args, source, dest):
                 break
         if not records:
             raise ValueError("No characteristics found.")
-        if args.batch:
+        if args.batch or getattr(args, "audit_only", False):
             headers = HEADERS.copy()
             headers[4] = "Random aim"
-            description = (f"Synthetic Cpk interval [{low}, {high}]. Original Cpk below {threshold:g} only. "
+            if not args.batch:
+                label = "Audit only. No simulated measurements."
+            elif getattr(args, "choose_ranges", None):
+                label = "Synthetic Cpk intervals in Notes."
+            else:
+                label = f"Synthetic Cpk interval [{args.band[0]}, {args.band[1]}]."
+            description = (f"{label} Original Cpk below {threshold:g} only. "
                            "PASS rows use original data. Validation checks the requested interval only.")
             title = append_summary(source, dest, source_digest, AUDIT_TITLE,
                                    audit_xml(records, headers, seed, lineage, source_digest, description))

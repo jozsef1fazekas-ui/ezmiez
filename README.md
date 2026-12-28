@@ -11,12 +11,24 @@ Az első kérdés az, hogy **hány különböző darabot mértél**. Ha száz f�
 | Egy Excelben van az összes mérés, soronként egy futás. | Hogyan lesz ebből darabonként és mérésenként egy DCL? | [Wide / HVCH](README_WIDE_EXPORT.md) |
 | Kaptál egy kész riportot. | Hol keresd az eltérést, és mit ellenőrizz a gépnél? | [Gyakorlati útmutató](MANUAL.md) |
 
+## Inkább kattintanál?
+
+Indítsd el az [ezmiez_gui.py](ezmiez_gui.py) fájlt vagy az elkészült `Ezmiez.exe` programot. Az **Új riport** alatt választhatsz Tracey vagy Wide Excelt, DCL-fájlokat és mappákat. Ha kész a riportod, az **Excel ellenőrzése** gombbal kezdd.
+
+Sok jellemződ van? A **Közös céltartomány** az egész listára érvényes. R&R-nél például 5–9%-ot, Cpk-nál 1,70–2,00 közötti értéket kérhetsz. A megfelelő sorok maradnak. A próbaadatokat külön munkalapon találod. Ha csak pár sorra vagy kíváncsi, válaszd a **Jellemzők kiválasztása** lehetőséget. A [kézikönyvben](MANUAL.md) végigmegyünk egy példán.
+
 ## Ha most indítod először
 
 A példákhoz nyiss egy PowerShellt a programok mappájában. Python 3.10 vagy újabb ajánlott. Ha kész EXE-t kaptál, a telepítést átugorhatod.
 
 ```powershell
 python -m pip install openpyxl pandas lxml
+```
+
+Az ablakos programot így indíthatod a források mappájából.
+
+```powershell
+python ezmiez_gui.py
 ```
 
 Tedd a hét kibontott Excel-sablont a `templates` mappába. A letöltéskor a név végére kerülő `(1)`, `(2)` vagy `(3)` a menünek már másik fájlt jelent. Az [eredeti neveket itt találod](README_TEMPLATES.md). A két auditprogramot tartsd egymás mellett.

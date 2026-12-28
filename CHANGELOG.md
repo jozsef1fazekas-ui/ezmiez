@@ -2,6 +2,14 @@
 
 **Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
+## Egy ablakból indíthatod a riportot és az ellenőrzést
+
+Az [ezmiez_gui.py](ezmiez_gui.py) összefogja a Cpk és az R&R programjait. Kész Excel-riportot is hozzáadhatsz, vagy indulhatsz Tracey és Wide exportból, DCL-fájlokból, illetve előre rendezett mappákból. A [kézikönyvben](MANUAL.md) megtalálod az indítást és a Windowsos EXE elkészítését.
+
+- Egy céltartományt adhatsz az összes kijelölt riporthoz. Ha egy csoportnak más célt szeretnél, keress rá a jellemzőkre, jelöld ki őket, és egyszerre állítsd át a tartományukat. A mért és a próbához számolt eredmény egymás mellett látható.
+- Cpk-nál kérhetsz csak ellenőrzést is. R&R-nél egy táblában válaszolhatsz több jelzésre. Minden mutatónak megmarad a saját értékelése és teendője.
+- A két auditprogramot együtt frissítsd. A parancssori futtatás is megmaradt. A program külön mappába dolgozik, a színezést továbbra is az Excel kezeli.
+
 ## Két R&R-összesítő
 
 Ugyanazt a jellemzőt most mindkét lapon ugyanabban a sorban találod. A `RECAPITULAT` a régi VALEO/QS9000 eredményt mutatja, a `RECAPITULAT MSA4` az MSA4 szerintit. A K oszlopban a tűrésarányt, az L-ben a hozzá tartozó minősítést keresd. A régi, egy összesítős fájlokat továbbra is használhatod.

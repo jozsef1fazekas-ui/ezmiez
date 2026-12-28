@@ -6,6 +6,72 @@ Kaptál egy csomó fájlt, holnapra kell az Excel, úgyhogy gondolom, a matekot 
 
 Ha minden fájl másik darabhoz tartozik, indulj a Cpk-val. Ha ugyanaz a tíz panel járt körbe a mérőhelyen, ugorj az R&R-hez. Ha a fájlnévből nem derül ki, nézz bele a DCL első sorába, és vesd össze a gyártási számmal meg a mérési naplóval.
 
+## Ha az ablakos programot használod
+
+Ha megvan az `Ezmiez.exe`, kattints rá kétszer. Ha a Python-fájlokat kaptad meg, a programok mappájában nyiss egy PowerShellt. Az első sort csak telepítéskor kell lefuttatni. A másodikkal indul az ablak.
+
+```powershell
+python -m pip install openpyxl lxml pandas
+python ezmiez_gui.py
+```
+
+A programhoz Python 3.10 vagy frissebb kell, a Tkinter összetevővel együtt. Az [ezmiez_gui.py](ezmiez_gui.py) és a két hozzá tartozó auditfájl ugyanabba a mappába kerüljön. A riportokhoz legyen mellettük a két generátor, az `rr_layout.py`, a közös tűrésmodul és a JSON, a két Excel-átalakító és a `dcl_groupper_for_randr.py` is. A [főoldalon](README.md) ott vannak a pontos nevek.
+
+### Már megvan az Excel
+
+1. Kattints az **Excel ellenőrzése** gombra. Válassz R&R-t vagy Cpk-t. Egy futásban azonos típusú riportokat válassz.
+2. Az **Excel hozzáadása** ablakban Ctrl-lal egyszerre több fájlt is kijelölhetsz. Korábban ellenőrzött másolatot is hozzáadhatsz. A **Kivétel** csak a listáról veszi le a kijelölt fájlt.
+3. Ha a méréseket szeretnéd átnézni, hagyd a **Csak ellenőrzés** beállítást. A Cpk minimumát üresen hagyhatod. Ilyenkor a program az egyes fájlok saját célját használja. Az R&R alapból 10%-tól jelez.
+4. A **Mentés ide** mezőben válassz mappát, aztán kattints az **Indítás** gombra. Minden futás külön könyvtárat, minden bemenet külön sorszámozott almappát kap. Két azonos nevű fájl is elfér így.
+
+R&R-nél az **Intézkedési terv áttekintése** megmutatja a jelzéseket. Kattints egy sorra, és alul elolvashatod az okot meg a javasolt teendőt. Írd be a keresőbe például az EV-t. A **Minden látható sor** gombbal egyszerre kijelölheted a találatokat. A **Javaslat elfogadása** minden sorhoz a saját javaslatát írja be. A **Saját teendő** ugyanazt a szöveget adja a kijelölt sorokhoz. Amiről még nem döntöttél, nyitott marad. Ha most csak az eredmények kellenek, indítás előtt vedd ki a pipát.
+
+### Az egész mappára ugyanazt a célt szeretném
+
+Tegyük fel, hogy nyolc R&R-riportod van. Add hozzá a nyolc fájlt, és válaszd a **Közös céltartomány** módot. A határt hagyd 10%-on. A próba alapja legyen **MSA4 · tűrés %**, az alsó cél 5, a felső 9. A 8%-os jellemző már megfelelő, így azt a program békén hagyja. A 12%-oshoz megpróbál 5 és 9% közötti próbaeredményt előállítani. A következő eltérő jellemzőhöz másik célértéket választ.
+
+Cpk-nál ugyanígy működik. A minimum például 1,67, a próba tartománya 1,70–2,00. A **Mag** mezőt hagyd üresen, ha nem akarod pontosan megismételni a próbát. Ugyanahhoz a bemenethez és beállításhoz például a 42-t újra megadva megismételheted a célok kiválasztását.
+
+### Egy csoportnak más célt adnék
+
+Válaszd a **Jellemzők kiválasztása** módot. Az indítás után fájlonként megjelennek a próbára alkalmas, eltérő sorok. Mindegyik a közös tartománnyal indul.
+
+- Szűrj névre, vagy Ctrl és Shift segítségével válassz ki több sort. Azonos neveknél nézd meg a **Hely** oszlopot is.
+- Írd be a két új határt, majd kattints a **Beállítás a kijelöltekre** gombra. Ezt több csoporttal is megismételheted.
+- A keresés csak elrejti a többi sort. Ha tényleg kizárólag a kijelölt sorokhoz szeretnél próbaadatot, kattints a **Csak a kijelöltek** gombra. A **Kihagyás** a kijelölt sorokat veszi ki a próbából.
+- A **Próba indítása** előtt nézd meg, hány sor maradt bent. A végén jelöld ki az elkészült fájlt, és nyisd meg a **Próbaeredmények** táblát. Egymás mellett látod az eredeti értéket, a célt és a visszaszámolt próbaeredményt.
+
+A próba csak a kiválasztott mutatóra vonatkozik. A mért adatok, a statisztikai képletek és az Excel színezése megmaradnak. A külön tesztlap eredményeiből ne hozz termékjóváhagyási döntést.
+
+### Még csak a forrásaim vannak meg
+
+Az **Új riport** alatt válaszd a vizsgálat típusát, majd a forrást.
+
+| Mi van nálad? | Mit adj hozzá? |
+| --- | --- |
+| Tracey Excel | A függőleges exportot. Cpk-nál minden munkalap külön vizsgálat. R&R-hez egyetlen sorozatot használj. |
+| Wide Excel (HVCH) | Az exportot. Ha több munkalap van, írd be a lap nevét is. |
+| DCL-fájlok | Egy vizsgálat fájljait egy mappából. |
+| DCL-mappa | Azt a könyvtárat, ahol közvetlenül a DCL-ek vannak. |
+| Csoportosított DCL | R&R-nél a tíz kör közös mappáját. Cpk-nál az egymástól független gyártási minták mappáit tartalmazó könyvtárat. |
+
+Töltsd ki a fejlécet, és tallózd be a megfelelő magyar vagy angol Excel-sablont. A közös tűrésbeállítást csak akkor válaszd ki külön, ha másik jóváhagyott JSON-t használsz. A célmappa legyen a bemeneti mappán kívül. Több forrást csak akkor futtass együtt, ha a fejlécük is azonos.
+
+R&R-nél ellenőrizd a darabok és a körök sorrendjét, mielőtt jóváhagyod a másolást. A tíz külön mappába rendezett sorozatnál is vesd össze az azonosítókat a mérési naplóval. A Cpk-hoz ne használd fel ugyanannak a tíz terméknek az ismételt méréseit.
+
+Az elkészült riportot nyisd meg Excelben, számoltasd újra, mentsd, majd zárd be. A **Tovább az auditba** gombbal átviheted a kijelölt riportokat. Kijelölés nélkül az összes sikeresen elkészült riport átkerül. Ha egy fájl hibás, a sorára duplán kattintva megnyílik a napló.
+
+### Egyetlen Windows-programot szeretnék
+
+A Windowsos gépen, a források mappájából indítsd. A telepítéshez a fenti csomagok is kellenek.
+
+```powershell
+python -m pip install pyinstaller
+python ezmiez_gui.py --build
+```
+
+A kész programot a `dist` mappában keresd `Ezmiez.exe` néven. A mellette lévő `tolerance_config.json` fájlt a fordítás csak akkor másolja oda, ha még nincs ott. Ellenőrizd, hogy a jóváhagyott változatot használod. Az Excel-sablonokat továbbra is külön válaszd ki. A Windowsos fordítás és a képernyős próba a [nyitott ellenőrzések](TODO.md) között szerepel.
+
 ## Mit hova másoljak?
 
 A példában a programokat a `C:\Ezmiez` mappába tettem. Nálad lehetnek máshol. A PowerShellt ott nyisd meg, ahol a programok vannak. A `--root` után annak a mappának a nevét írd, ahol a mérések vannak.
