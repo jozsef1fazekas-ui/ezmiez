@@ -205,11 +205,19 @@ def generate(j, items, dest, ask):
     return results
 
 
+def audit_status(value: object) -> str:
+    """Keep unknown status codes readable and use only text as lookup keys."""
+    if value is None:
+        return 'Ismeretlen állapot'
+    return str(value).strip() or 'Ismeretlen állapot'
+
+
 def trial_rows(path):
     from openpyxl import load_workbook
     book=load_workbook(path,read_only=True,data_only=True)
     labels={'SYNTHETIC_VALIDATED':'Sikeres próba','NOT_EVALUABLE':'Nem értékelhető',
-            'PASS':'Megfelelő','NO_VALID_SAMPLE':'Nincs megfelelő minta','SKIPPED':'Kihagyva'}
+            'PASS':'Megfelelő','NO_VALID_SAMPLE':'Nincs megfelelő minta','SKIPPED':'Kihagyva',
+            'REVIEW':'Ellenőrizendő','FLAG':'Eltérés'}
     def fmt(x):
         return f'{x:.7g}' if isinstance(x,(int,float)) else '—'
     try:
@@ -220,7 +228,8 @@ def trial_rows(path):
         for r in sheet.iter_rows(min_row=5,values_only=True):
             if not r or r[0] is None:
                 break
-            rows.append((r[1],r[0],fmt(r[3]),fmt(r[4]),fmt(r[5]),labels.get(r[6],r[6])))
+            status=audit_status(r[6])
+            rows.append((r[1],r[0],fmt(r[3]),fmt(r[4]),fmt(r[5]),labels.get(status,status)))
         return rows
     finally:
         book.close()
@@ -238,13 +247,14 @@ def report_summary(path, rr, batch):
             row=next(audit.iter_rows(min_row=2,max_row=2,values_only=True))
             descriptions.append(f'{row[5]} jelzés')
         if batch or not rr:
-            counts=Counter()
+            counts: Counter[str]=Counter()
             scores=[]
             for row in sheets[-1].iter_rows(min_row=5,values_only=True):
                 if not row or row[0] is None:
                     break
-                counts[row[6]]+=1
-                if row[6]=='SYNTHETIC_VALIDATED':
+                status=audit_status(row[6])
+                counts[status]+=1
+                if status=='SYNTHETIC_VALIDATED' and isinstance(row[5],(int,float)):
                     scores.append(row[5])
             labels={'PASS':'megfelelő','REVIEW':'ellenőrizendő','FLAG':'eltérés','SKIPPED':'kihagyva',
                     'NOT_EVALUABLE':'nem értékelhető','NO_VALID_SAMPLE':'sikertelen próba',
