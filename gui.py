@@ -624,7 +624,11 @@ def setup_style(root):
     style.configure('Horizontal.TProgressbar',background=TEAL,troughcolor=PAPER)
 
 
-GUIDE = """cpk+rr 101  •  Van száz .dcl-em, most akkor mi van?
+GUIDE = """Gombok :
+"Kivétel" - a listáról veszi le a kijelöltet
+"Ürítés" - mindent leszed a listáról
+
+cpk+rr 101  •  Van száz .dcl-em, most akkor mi van?
 
 Én első körben megkérdezném azt, aki mérte, hogy hány panelt adtak a kezébe. Ha tízet, akkor attól, hogy tízszer végigzongorázta őket a teszteren, még mindig tíz paneled van. Ennyire egyszerű volna a gyártás, már rég hazamentünk volna.
 
