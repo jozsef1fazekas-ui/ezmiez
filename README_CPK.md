@@ -1,10 +1,22 @@
 # Cpk 101 – minden darab PASS, a Cpk meg 0,67. Na ezt hogy?
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
 Legyen az R5 egy 5,2 ohmos, 1%-os ellenállás. Fogod az 5,2-t, veszed az 1%-át, az 0,052. Levonod, hozzáadod, vagyis **5,148 és 5,252 Ω** között jó az R5. Eddig remélhetőleg azt csinálja a teszter is, amit mi.
 
 Most add össze a mért értékeket, oszd el a darabszámmal. Kijött 5,24 Ω. Mennyi hely maradt fölfelé? 5,252 − 5,24 = 0,012 Ω. A szórásod legyen 0,006 Ω. Ebből három már 0,018 Ω. A kettőt elosztod egymással, 0,012 / 0,018 = **0,67**. Ennyi. A mostani dobozban ettől még lehet az összes darab jó. Az a kérdés, mennyit kell még arrébb csúsznia a gyártásnak, hogy a következőben már legyen rossz is.
+
+## Most akkor melyik Cpk-t nézem?
+
+| Honnan indultál? | Mit jelent a szám? |
+| --- | --- |
+| **RIPORT KÉSZÍTÉSE → Cpk → Mért adatok** | A különböző gyártási darabokból számolt eredmény. A fejlécbe a termék megnevezése és a mérőeszköz azonosítója kell. |
+| **AUDIT → Cpk** | A meglévő riport adatait számoljuk újra. Ha próbasort is kértél, a mért és a próbából kapott Cpk külön oszlopba kerül. |
+| **RIPORT KÉSZÍTÉSE → Cpk → CSV-próba** | Te mondod meg a darabszámot és a célt. A mérések helyére a program által előállított számok kerülnek. |
+
+Tegyük fel, hogy az R5-höz egyetlen mért értéked van, és arra vagy kíváncsi, mit mutatna az Excel harminc darabbal. A **CSV-próba** alatt írj be 30-at. Ha pontosan 1,80-as Cpk érdekel, az alsó és a felső célhoz is 1,80 kerüljön. Ha az egész listára 1,70–2,00 kell, de az R5-re más, a listában csak az R5-öt jelöld ki, írd át a két számot, aztán **Beállítás a kijelöltekre**.
+
+Két határnál külön Cp-t is kérhetsz. A Cp legyen legalább akkora, mint a kívánt Cpk. Ha csak egy határ van, a Cp mezőt annál a sornál figyelmen kívül hagyjuk. A kész próbariportban a **SYNTHETIC CSV** lapon egymás mellett látod a célt és azt, amit a mentett számokból visszakaptunk.
 
 ## Melyik mappát adjam meg?
 
@@ -248,6 +260,10 @@ python cpk_measurement_audit.py "C:\Measurements\CPK" --range 1.70 2.00 --seed 4
 A fenti parancs a már megfelelő sorokat békén hagyja. Ha az R5 már jó, de kíváncsi vagy rá, az ablakban a **Kézi kiválasztás** alatt vedd fel a próbába. A program külön rákérdez, hogy biztosan kéred-e.
 
 A célok soronként változhatnak. Kerekítés után újra számolunk. A másolat `SYNTHETIC TEST AUDIT` lapján a `SYNTHETIC_VALIDATED` annyit jelent, hogy a próba sikerült. Ha `NO_VALID_SAMPLE` van ott, ilyen feltételekkel nem sikerült használható mintát találni. Az R5-öt ettől még senki se mérte meg újra, úgyhogy a próbasort ne küldd tovább mérésként.
+
+### Mi történik, ha direkt rosszabb Cpk-t kérek?
+
+A kész riporton az **AUDIT → Cpk → Kézi kiválasztás** alatt pipáld be a **Romló mutatókat is mutasson jóváhagyásra** lehetőséget. Ha például nőne a szórás és csökkenne a Cpu, mindkettőt nézd meg a felugró ablakban. Ha elfogadod, a próbánál `SYNTHETIC_DEGRADED` jelenik meg. A **Kihagyás** után a sor `SKIPPED` lesz. A mért Cpk mindkét esetben megmarad.
 
 ## Ha másképp indítanád
 

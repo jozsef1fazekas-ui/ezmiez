@@ -1,8 +1,20 @@
 # Wide Excel – egy sor, egy panel, jobbra meg a világ összes oszlopa
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Nyisd meg a teszterből kiesett Excelt, menj el a Q oszlopig. `Voltage_MIN`, `Voltage`, `Voltage_MAX`, aztán ugyanez még huszonötször más néven? Akkor ez a Wide. Az ablakban **Új riport → Wide Excel (HVCH)**. Ha egy panelhez lefelé kell görgetned a méréseket, nézd meg inkább a [Tracey leírását](README_CPK.md).
+Nyisd meg az exportot. A Q oszloptól `Voltage_MIN`, `Voltage`, `Voltage_MAX`, aztán ugyanez még huszonötször más néven? Akkor ez a Wide.
+
+| Mit látsz? | Mit válassz? |
+| --- | --- |
+| Egy sor egy teljes mérés, jobbra sorakoznak a MIN, érték, MAX hármasok | **Mért adatok → + Wide Excel (HVCH)** |
+| Egy panelnél lefelé kell görgetni a méréseket, a fejlécben SORSZAM, MI, MENNYI szerepel | **Mért adatok → + Tracey Excel** |
+| Pontosvesszős CSV, a fejlécben ID1, ID2, Measure, Value és a két határ | **CSV-próba → + CSV hozzáadása**. Ez szimuláció. |
+
+## Összekeveri, ha mind a kettőt betallózom?
+
+A **RIPORT KÉSZÍTÉSE** alatt válaszd ki a Cpk-t vagy az R&R-t. Ha hozzáadsz egy Tracey meg egy Wide Excelt, mindkettőt látod, és külön dolgozza fel őket. A **Wide lap neve** mező a Wide fájlokra vonatkozik. Ha két exportban más a használni kívánt lap neve, külön indítsd őket.
+
+A CSV-próbának saját listája van. Ha átkattintottál, és eltűnt az Excel, menj vissza a **Mért adatok** gombra. Ott lesz.
 
 ## B2 és E2. Ezt a kettőt nézd meg, mielőtt nekiesünk.
 

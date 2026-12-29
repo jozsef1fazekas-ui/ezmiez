@@ -1,10 +1,38 @@
 # Mi van még hátra, mielőtt odaadjuk a többieknek?
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Ahol pipa van, azt már kipróbáltuk. Ahol üres a kocka, ott még van dolgunk. Hogy a tíz panelből meg a kötegelt próbából mi jött ki, azt a [változásnaplóban](CHANGELOG.md) találod.
+Ha csak azt akarod tudni, mi változott a GitHubon lévő programhoz képest, a [változásnaplóval](CHANGELOG.md) kezdd. Itt azt pipáljuk ki, amit tényleg megnéztünk.
 
 ## P0 – éles használat előtt
+
+### Mivel kezdjem, ha most ültem le a géphez?
+
+1. Indítsd el a [gui.py](gui.py) fájlt, és nézd meg, hogy **rev1.1** látszik-e a fejlécben. Ha parancsikonnal indítod, ellenőrizd a célját is.
+2. Próbálj ki egy ismert mérést a **Mért adatok** alatt. Nyisd meg az eredményt Excelben, számoltasd újra, mentsd, aztán nyisd meg még egyszer.
+3. Ugyanezt a riportot add hozzá az **AUDIT** alatt. Az eredeti mérések maradjanak a helyükön. Nézd meg, külön lapon vagy külön fájlban van-e az összesítő, ahogy kérted.
+4. A **CSV-próba** alatt külön próbálj ki egy ismert tesztfájlt. Ellenőrizd a határokat, a kihagyott sorokat és a szimuláció jelölését is.
+
+### A program és a bázisok
+
+- [x] A GitHubon ellenőrzött állapothoz képest három Python-fájl változott, és egy új került melléjük. A két riportkészítő és a közös tűrésbeállítás változatlan.
+- [x] A [gui.py](gui.py) a `--help` kapcsolóval kiírja a rev1.1-et. A fejlécet, a menüváltást és a CSV-próba beállításait képernyő nélkül ellenőriztük.
+- [ ] A kiadásra szánt mappából nyisd meg mind a négy R&R-bázist. Ellenőrizd, hogy az új bázisokon a `RECAPITULAT` és a `RECAPITULAT MSA4` fülön ugyanahhoz a jellemzőhöz ugyanaz a sorszám tartozik-e.
+
+### Mit írt a program a fejlécbe?
+
+- [x] Három Cpk-mappával kipróbáltuk a külön és a közös fejlécet is. A mérőeszköz azonosítója a kezdő nullákkal együtt került az Excelbe. Megszakításkor az első riport nem készült el.
+- [x] Az R&R mindkét összesítőjén egyezett a termék neve, azonosítója és a mérőeszköz neve. A CSV-próbákban is megmaradtak a beírt adatok és a próba jelölése.
+- [ ] Windows alatt hosszú útvonallal és nagyított betűkkel is nézd meg, minden mező és gomb látszik-e a fejléc ablakában.
+
+### CSV-próba és audit
+
+- [x] A kapott CSV-ben 119 eredménysort találtunk. Hat STOP sort a próba kedvéért abszolút határokkal vettünk figyelembe. Így Cpk-hoz 91, R&R-hez 88 sor maradt. A magyar és az angol bázisokkal is elkészültek a riportok.
+- [x] A magyar példákat külön is végigszámoltuk az auditokkal. A Cpk, az R&R tűrésarány, az NDC, az EV, az AV, a DR és a SICC egyezett. A 10%-os tűrésarány alatti eredmény mellett a study % még jelzett.
+- [x] Átrendezett fejléc, hibás azonosítók, több esemény, túl kevés és túl sok darab, egymásnak ellentmondó célok. A romlást elfogadtuk, majd újraindítás után kihagytuk. Mindkét auditban külön jelölést kaptak.
+- [x] Az eredeti öt forrástípussal is lefutott a próba. Hét Cpk- és öt R&R-riport készült.
+- [ ] A D25, D26 és D27 STOP_INTE és STOP_WAVE határait vesd össze a tesztleírással. A példában használt értelmezést a teszter gazdája még nem igazolta.
+- [ ] Windows alatt nézd meg a két üzemmódot, a CSV-előnézetet és a romlásról szóló kérdést. Excelben számoltasd újra a riportokat, mentsd, nyisd meg újra, és ellenőrizd a színezést is.
 
 ### Már jó az R&R, biztosan ehhez is kérsz próbát?
 
@@ -91,6 +119,10 @@ Mind a négy R&R-sablonban 55 névből 54 tartalmaz `#REF!` hibát. Ez a régebb
 
 ### Nálam elindult. És annál, aki használni fogja?
 
+- [x] Egy listára felvettünk egy Tracey és egy Wide Excelt, külön .dcl-eket, egy sima meg egy csoportosított mappát. A magyar bázisokkal hét Cpk- és öt R&R-riport készült. A forrásfájlok megmaradtak. A gombokat képernyő nélkül próbáltuk ki.
+- [ ] Windows alatt nézd meg, hogy mind az öt hozzáadás gomb elfér-e. Válts át az auditra, aztán vissza. Nyisd meg az elkészült riportokat Excelben, számoltasd újra őket, és vesd össze a méréseket a forrással.
+
+- [x] Mindkét indítónál kipróbáltuk a **Kivétel** gombot kijelölés nélkül és több kijelölt sorral is. Az **Ürítés** csak az aktuális listát ürítette ki. A másik lista, a fájlok és a mappák megmaradtak.
 - [x] Az ablakos program háttérfolyamatával mindkét vizsgálatnál végigmentünk az öt bemeneten. A Tracey és Wide Excel, a kijelölt DCL-ek, a DCL-mappa és a csoportosított mappa is adott riportot tesztadatokkal.
 - [x] Az ellenőrzés önmagában, közös tartománnyal és kijelölt jellemzőkkel is lefutott. A már ellenőrzött másolat újabb ellenőrzésekor a meglévő munkalapok XML-je változatlan maradt. Hibás fájlnál a következő riport feldolgozása folytatódott. A megszakítást és a két audit parancssori kötegelt módját is kipróbáltuk.
 - [x] A 860 soros mérés fix angol R&R-riportján az 5–9%-os MSA4 tűrésarány-próba 44 különböző eredményt adott 5,063% és 8,935% között, 42-es maggal. A program 778 megfelelő és 38 kihagyott vagy nem értékelhető sorhoz nem készített próbaadatot. Az eredeti fájl és a mérési lapok bájtra egyeztek. Ezek a próba számai, az eredeti mérés eredményét a változásnaplóban találod.

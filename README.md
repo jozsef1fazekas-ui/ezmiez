@@ -1,26 +1,37 @@
 # Olvass el, mielőtt ráengeded az egészet a mappára
 
-**Ezmiez 1.0** · [Kézikönyv](MANUAL.md) · [Változások](CHANGELOG.md) · [Teendők](TODO.md)
+**Ezmiez rev1.1** · [Kézikönyv](MANUAL.md) · [Mi változott?](CHANGELOG.md) · [Teendők](TODO.md)
 
-Kaptál száz .dcl-t, hogy „ebből kéne egy Cpk”. Oké, hány panelt mértetek? Százat? Akkor jó helyen jársz. Tízet, mindegyiket tízszer? Akkor van egy egész szép adag adatod egy R&R-hez. A száz fájl mindkét esetben megvan, úgyhogy a fájlokat megszámolni speciel tök fölösleges, ha közben fogalmunk sincs, mit mértek.
+Kaptál száz .dcl-t azzal, hogy „ebből kéne egy Cpk”. Az első kérdésem az lenne, hány panelt mértek. Száz különbözőt? Akkor nézzük a Cpk-t. Ugyanazt a tízet tízszer? Na, akkor előbb derítsük ki, ki melyiket mérte, és milyen sorrendben. Valószínűleg az R&R kell neked.
 
-| Mit csináltál? | Mire vagy kíváncsi? | Ezzel kezdd |
+## Melyik gombot nyomjam meg?
+
+Indítsd el a [gui.py](gui.py) fájlt. Fent a pipa és a színes sáv mutatja, hol jársz. Az **F1** alatt ott a **101 • Súgó**, ha menet közben elakadnál.
+
+| Mi van nálad? | Hova kattints? | Mire figyelj? |
 | --- | --- | --- |
-| Sorban levettél különböző darabokat a gyártásból. | Mennyire fér bele a gyártás a tűrésbe? | [Cpk](README_CPK.md) |
-| Ugyanazt a tíz darabot többen is megmértétek, többször. | Mennyit tesz hozzá a mérés a szóráshoz? | [R&R](README_RANDR.md) |
-| Egy Excelben van az összes mérés, soronként egy futás. | Hogyan lesz ebből darabonként és mérésenként egy DCL? | [Wide / HVCH](README_WIDE_EXPORT.md) |
-| Kaptál egy kész riportot. | Hol keresd az eltérést, és mit ellenőrizz a gépnél? | [Gyakorlati útmutató](MANUAL.md) |
+| Különböző gyártási darabok mérései | **RIPORT KÉSZÍTÉSE → Cpk → Mért adatok** | A tegnapi mentést vedd ki a mappából. [Cpk-példa](README_CPK.md) |
+| Ugyanaz a tíz darab több körben | **RIPORT KÉSZÍTÉSE → R&R → Mért adatok** | A gyári számok sorrendjét is nézd meg. [R&R-példa](README_RANDR.md) |
+| Kész Cpk- vagy R&R-riport | **AUDIT → Cpk vagy R&R → Excel hozzáadása** | Elsőre maradjon a **Csak ellenőrzés**. [Mit jelentenek a jelzések?](ABBREVIATIONS.md) |
+| Egyetlen teszteres CSV, a sorokban a jellemzők és a határok | **RIPORT KÉSZÍTÉSE → Cpk vagy R&R → CSV-próba** | Ebből próbaadat készül. Egy panelből nem tudjuk meg a gyártás szórását. [CSV-példa](MANUAL.md) |
 
-## Hol a francban van az indítógomb?
+## Három Excelt kaptam. Mindet hozzáadhatom?
 
-Indítsd el a [gui.py](gui.py) fájlt vagy az `Ezmiez.exe`-t. Ha a **cpk+rr ( és más bullshit)** feliratot látod, megérkeztél. **F1** vagy **101 • Súgó**, ha gyorsan végigmennél egy példán.
+Ha az egyik Tracey, a másik [Wide](README_WIDE_EXPORT.md), a harmadik meg kész riport, az első kettőt add hozzá a **Mért adatok** alatt. Külön futnak, egymás mellett látod őket a listán. A kész riportot az **AUDIT** alatt nyisd meg. Oda-vissza kattinthatsz, a listák megmaradnak.
 
-- Van már Cpk- vagy R&R-Exceled? **Excel ellenőrzése**. Eldöntheted, hogy a másolat végén egy új fülre kéred az összesítőt, vagy külön Excelbe. Ha külön NDC-határt senki nem írt elő, nyugodtan hagyd üresen.
-- A teszterből jött egy Excel, vagy ömlesztve kaptad a .dcl-eket? **Új riport**. Itt találod a Tracey és a Wide exportot, a fájlokat meg az előre szétpakolt mappákat is.
+A **Kivétel** a kijelölt sorokat veszi le, az **Ürítés** az éppen látható listát üríti ki. A gépeden minden a helyén marad.
 
-Az [ezmiez_gui.py](ezmiez_gui.py) néven is ugyanezt az ablakot kapod ezzel a kiadással. Elég az egyiket elindítani. A `cpk_measurement_audit.py` és az `rr_measurement_audit.py` legyen mellette.
+Jobbra válaszd ki a [bázis Excelt](README_TEMPLATES.md), lent a célmappát. A **Cpk-riport készítése** vagy az **R&R-riport készítése** után jön a fejléc. Ha mindegyikhez ugyanaz kell, elég egyszer kitölteni és bepipálni, hogy a többinél is ezt használja.
 
-Elsőre **Csak ellenőrzés**. Ha az öt egyforma ellenállásból négynek 2 körül van a Cpk-ja, az ötödiknek meg 9, a **Kiugró értékek** táblán nézz rá, mi a csuda történt az ötödikkel. Ha próbaadat is kell, a [kézikönyvben](MANUAL.md) ott van, hogyan kérhetsz egy egész csoportra egyszerre. Az eredeti méréseid megmaradnak.
+## Mit kell együtt frissíteni?
+
+A meglévő programok mellé ez a négy fájl kell a rev1.1-hez. A [változásnaplóban](CHANGELOG.md) egymás mellett látod, mit tud a GitHubon ellenőrzött változat és mit tud ez.
+
+- [gui.py](gui.py) – innen indul az egész.
+- [csv_study.py](csv_study.py) – a teszteres CSV-ből készít próbát.
+- [cpk_measurement_audit.py](cpk_measurement_audit.py) és [rr_measurement_audit.py](rr_measurement_audit.py) – a két audit. Mindkettőt tedd a program mellé.
+
+A meglévő riportkészítők, átalakítók és tűrésbeállítások maradjanak a helyükön. A teljes fájllistát lejjebb találod.
 
 ## Ha most indítod először
 

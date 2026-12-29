@@ -1,10 +1,24 @@
 # Olvass el – Cpk, R&R meg ami a kettőhöz kell
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Cpk](README_CPK.md) · [Gage R&R](README_RANDR.md) · [Sablonok](README_TEMPLATES.md) · [Wide export](README_WIDE_EXPORT.md) · [Rövidítések](ABBREVIATIONS.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Cpk](README_CPK.md) · [Gage R&R](README_RANDR.md) · [Sablonok](README_TEMPLATES.md) · [Wide export](README_WIDE_EXPORT.md) · [Rövidítések](ABBREVIATIONS.md)
 
-„Átküldtem az Excelt.” Na, ezzel az a baj, hogy a teszterből is Excel jön ki, meg ebből a programból is. Nyisd meg. Ha feszültségeket, ellenállásokat meg gyári számokat látsz, de sehol egy Cpk vagy R&R, akkor jó eséllyel még most kell legyártanod a riportot. Ha már a grafikonon csodálkozol, ugorhatsz az ellenőrzésre.
+„Átküldtem az Excelt.” Jó, de melyiket? Nyisd meg. Ha egy sorban ott a gyári szám, az időpont, aztán jobbra a világ összes feszültsége, valószínűleg a teszter exportját kaptad meg. Ha már a Cpk-görbén vagy a RECAPITULAT fülön nézelődsz, kész a riport.
 
-Ha .dcl-eket kaptál, kérdezz rá, hány **különböző** darabról van szó. A fájlnévből ez vagy kiderül, vagy nem. Nézz bele az első sorba, vesd össze a gyári számot a mérési naplóval. Külön darabok a gyártásból → Cpk. Ugyanaz a tíz panel jár körbe a mérőknél → R&R.
+| Amit kaptál | Ezzel kezdd | Mi lesz belőle? |
+| --- | --- | --- |
+| Tracey vagy Wide Excel, esetleg .dcl-ek | **RIPORT KÉSZÍTÉSE → Mért adatok** | A gépnél mért értékekből készülő riport |
+| Kész Cpk- vagy R&R-Excel | **AUDIT → Csak ellenőrzés** | Új összesítő a másolatban vagy külön Excelben |
+| Egyetlen mérési esemény CSV-je | **RIPORT KÉSZÍTÉSE → CSV-próba** | Szimulált riport a megadott célokkal |
+
+Mindegyiknél válaszd ki a **Cpk** vagy az **R&R** gombot is. Ha száz .dcl-t kaptál, kérdezz rá, hány különböző panel volt. A fájlok számából ez még nem derül ki.
+
+## Három dolog, amit indítás előtt nézz meg
+
+1. **Mit ír a színes sáv?** A CSV-próbánál a **SZIMULÁCIÓ** feliratot keresd. Ha a valódi méréseket szeretnéd feldolgozni, kattints a **Mért adatok** gombra.
+2. **Mi van a listán?** A különböző Excel-exportok együtt látszanak, de külön futnak. Az egy mappából kijelölt .dcl-eket egy vizsgálatnak veszi a program.
+3. **Hova mented?** Adj meg a bemeneti mappán kívüli célmappát. Így a következő körben a saját tegnapi eredményedet nem olvasod vissza véletlenül.
+
+Ha a régi ablakot látod, nézd meg, melyik fájlt indítja a parancsikon. A [változásnaplóban](CHANGELOG.md) egymás mellett találod a két menüt.
 
 ## Először is indítsuk el valahogy
 
@@ -15,23 +29,22 @@ python -m pip install openpyxl lxml pandas
 python gui.py
 ```
 
-Pythonból legalább 3.10 kell, Tkinterrel. Ha [gui.py](gui.py) helyett [ezmiez_gui.py](ezmiez_gui.py) néven van meg az új ablak, azzal is indul. A két auditot tedd mellé. Ha riportot is gyártasz, kell még a két generátor, az `rr_layout.py`, a közös tűrésmodul a JSON-nal, a két Excel-átalakító meg a `dcl_groupper_for_randr.py`. A [főoldalon](README.md) ott a lista.
+Pythonból legalább 3.10 kell, Tkinterrel. Indítsd el a [gui.py](gui.py) fájlt a projekt mappájából. A két auditot meg a [csv_study.py](csv_study.py) fájlt tedd mellé. Ha riportot is gyártasz, kell még a két generátor, az `rr_layout.py`, a közös tűrésmodul a JSON-nal, a két Excel-átalakító meg a `dcl_groupper_for_randr.py`. A [főoldalon](README.md) ott a lista.
 
 **F1** vagy **101 • Súgó**. Akkor is működik, ha a gép a világ végén van, és a hálózatot csak hírből ismeri.
 
 ### Már megvan a riport, csak rá kéne nézni
 
-1. Kattints az **Excel ellenőrzése** gombra. Válassz R&R-t vagy Cpk-t. Egy futásban azonos típusú riportokat válassz.
-2. Az **Excel hozzáadása** ablakban Ctrl-lal egyszerre több fájlt is kijelölhetsz. Korábban ellenőrzött másolatot is hozzáadhatsz. A **Kivétel** csak a listáról veszi le a kijelölt fájlt.
+1. Kattints az **AUDIT** gombra, mellette válaszd a **Cpk** vagy az **R&R** gombot. Egy futásban azonos típusú riportokat válassz.
+2. Az **Excel hozzáadása** ablakban Ctrl-lal egyszerre több fájlt is kijelölhetsz. Korábban ellenőrzött másolatot is hozzáadhatsz. Ha a tegnapit is hozzáadtad, jelöld ki, aztán **Kivétel**. Csak a kijelölt sorok kerülnek le a listáról. Az **Ürítés** az egész aktuális listát kiüríti. A fájlok és a mappák a helyükön maradnak.
 3. Ha a méréseket szeretnéd átnézni, hagyd a **Csak ellenőrzés** beállítást. A Cpk minimumát üresen hagyhatod. Ilyenkor a program az egyes fájlok saját célját használja. Az R&R alapból 10%-tól jelez.
-4. A **Mentés ide** mezőben válassz mappát, aztán kattints az **Indítás** gombra. Minden futás külön könyvtárat, minden bemenet külön sorszámozott almappát kap. Két azonos nevű fájl is elfér így.
+4. A **Mentés ide** mezőben válassz mappát, aztán kattints a **Cpk-audit indítása** vagy az **R&R-audit indítása** gombra. Minden futás külön könyvtárat, minden bemenet külön sorszámozott almappát kap. Két azonos nevű fájl is elfér így.
 
 ### Mit írjak az indítás után megjelenő ablakba?
 
 Mondjuk az előírás szerint az NDC minimum 5. Beírod az 5-öt, **Indítás**. Ha eddig 2 volt, most is 2 lesz, csak külön szól érte a program. Nem kell a többi rubrikába is beírni valamit, ha már egyszer ott van. Amit üresen hagysz, arra a megszokott ellenőrzés marad.
 
 Ha semmi külön kérés nincs, válaszd ki, hova kéred az összesítőt, aztán **Határok kihagyása**. A főablakban megadott Cpk- és R&R-határt ettől még figyeli. Amit itt beállítasz, az az egész listára vonatkozik.
-Ha csak egy határt adtál meg, az **Indítás** gombbal menj tovább.
 
 | Mező | Mit jelent? | Ha üresen hagyod |
 | --- | --- | --- |
@@ -84,9 +97,57 @@ A kért sáv mellett más mutatókat is ellenőrzünk. R&R-nél a kerekített pr
 
 Ha nem találunk megfelelő próbát, a sorban `NO_VALID_SAMPLE` jelenik meg. Nézd meg a **Notes** oszlopot is. Ilyenkor nem írunk ki rosszabb próbaadatot. A védelem az ellenőrzött mutatókra vonatkozik. Az átlag például elmozdulhat. A mért adatok, a statisztikai képletek és az Excel színezése megmaradnak. A külön tesztlap eredményeiből ne hozz termékjóváhagyási döntést.
 
+**Két külön jóváhagyás van.** Egy 7%-os R&R-hez kérhetsz próbát úgy is, hogy az eredmény 6% legyen. Ilyenkor a program azért kérdez rá, mert a 7% már megfelel. Ha 15%-ot kérsz, az már romlás is. Az első igened erre még nem ad engedélyt.
+
+### Direkt rosszabb próbát szeretnék. Lehet?
+
+Lehet. Mondjuk a C1-nél 7% az R&R, és érdekel, mit csinálna az Excel 15–18%-nál. Fent **AUDIT → R&R**, aztán **Kézi kiválasztás**. Add meg a két számot, és pipáld be, hogy **Romló mutatókat is mutasson jóváhagyásra**. Cpk-nál ugyanígy kérhetsz alacsonyabb értéket.
+
+Két külön kérdésre számíts. A C1 most megfelel, tényleg szeretnél hozzá próbát? Ha igen, és csak romlással sikerül a próba, jön egy lista. Balról a régi érték, jobbról az új. Lehet, hogy az R&R mellett az NDC is leesne. Ezt soronként eldöntheted.
+
+- **Kihagyás** – ennél a jellemzőnél nem mentjük el a rosszabb mintát. A többivel megyünk tovább.
+- **Romlással is kérem a próbát** – a külön próbalapon a sor `SYNTHETIC_DEGRADED` jelölést kap. A **Notes** oszlopban látod, mi romlott.
+- **Megszakítás** – leállítja a futást.
+
+A program először mindig romlás nélkül próbálkozik. A pipa alapból üres. A terminálban a régi védelem maradt. Ha valamit a megadott pontossággal nem lehet előállítani, a pipától se fog menni.
+
+### Hova írjam a termék nevét meg az azonosítót?
+
+Indítsd el a riportkészítést. Amikor a program a fejléchez ér, felugrik egy ablak. Felül látod, melyik fájlnál vagy mappánál jársz.
+
+- **Cpk** – a termék megnevezése és a mérőeszköz azonosítója kell. Ha a gépre az van írva, hogy `000081`, a nullákat is írd be. Megmaradnak az Excelben.
+- **R&R** – a termék neve, a termékazonosító és a mérőeszköz neve kell. Mindkét összesítőn ugyanazt fogod látni.
+
+Három almappád van, három külön termékkel? Hagyd üresen a pipát. Mindegyik előtt kérdezni fog. Ha mindháromhoz ugyanaz a fejléc kell, pipáld be, hogy **Ugyanez a fejléc kell a futás összes további riportjához**. A következő indításnál újra megkérdezi.
+
+CSV-próbánál is kéri az adatokat. A terméknév elé odakerül a `SYNTHETIC_TEST_ONLY` jelölés. Ha csak egy kész riportot auditálsz, nem kell újra bepötyögni semmit a fejlécből.
+
+### CSV-próba – egyetlen panelt mértem, honnan lesz ebből harminc?
+
+Mérésből sehonnan. Viszont ha az a kérdés, hogy nézne ki a riport harminc darabbal, azt ki lehet próbálni.
+
+1. **RIPORT KÉSZÍTÉSE → Cpk → CSV-próba → + CSV hozzáadása**. A pirosas sávban ott kell lennie, hogy **SZIMULÁCIÓ**. Válassz magyar vagy angol Cpk-bázist.
+2. A darabszám legyen mondjuk **30**. Legalább 2, legfeljebb 200 lehet. Cpk-nak írj be 1,70-et és 2,00-t. Ha pontosan 1,80 érdekel, írd be mindkét helyre. A **Cp** maradhat üresen. Ha beírod, csak kétoldali tűrésnél használjuk. Ha 1,80-as Cpk-t kérsz és mellé 1,50-es Cp-t, az nem fog összejönni. A Cpk legfeljebb akkora lehet, mint a Cp.
+3. **Cpk-próba készítése**. Először nézd át a határokat. A használható sorok itt rögtön benne vannak a próbában. Szűrj mondjuk a LED-ekre, jelöld ki őket, írd át a célokat, aztán **Beállítás a kijelöltekre**. Ha a többire nincs szükség, **Csak a kijelöltek**. A **Kimaradók** alatt látod, mit nem tudunk használni.
+4. A kész Excelben a **SYNTHETIC CSV** lapon találod az eredeti CSV-értéket, a célt, a visszaszámolt eredményt és a kihagyás okát. A többi lapon a mérések helyén generált számok vannak. A fájl neve is `SYNTHETIC_TEST_ONLY` kezdetű. Ezt ne add ki mérési jegyzőkönyvként.
+
+R&R-nél ugyanitt **R&R** és R&R-bázis kell. A darabszám kötött. Tíz darab, három ember, fejenként három kör, plusz tíz EXTRA. Választhatsz régi tűrésarányt, MSA4 tűrésarányt vagy study %-ot. A megadott alsó és felső cél a kiválasztott arányra vonatkozik. Az **AV/GRR %** azt adja meg, hogy az AV a GRR mekkora része legyen. Például 25 azt jelenti, hogy az AV a GRR negyede. Az NDC-t és az AV/GRR-t is üresen hagyhatod.
+
+**Ezt könnyű benézni.** Ha a tűréshez viszonyítva 5–9%-ot kérsz, mellé meg 5-ös NDC-t, a study % simán lehet 25 körül. Ha a study %-ot állítod be 5–9-re, ahhoz az 5-ös NDC már nem passzol. A program szól, ha a két cél kizárja egymást.
+
+### Honnan tudja, hogy a CSV-ben mi micsoda?
+
+A pontosvesszős, UTF-8-as fájlban az `ID1`, `ID2`, `Measure`, `Value`, `Low_limit`, `High_limit` mezőket együtt keresi. Az oszlopok sorrendje és a fejléc sorszáma mindegy. A TEST EVENTS táblában is van ID1 meg ID2, úgyhogy az a kettő önmagában kevés. Egy fájlba egy mérési esemény kerüljön. A 2D kód elejéről a nullákat ne vágd le.
+
+A C1 mellett 10 nF van, a két határ 20 meg 20. A közös tűrésbeállítás százalékként olvassa, így 8–12 nF a vége. A D25_STOP_WAVE mellett 632 van, mellette 626 és 638. Ezek már kész határoknak néznek ki. Nézd meg az adatlapot. Ha az egész felsorolt csoportra igaz, válaszd az **Igen, abszolút határok** gombot. Ha nem biztos, **Ezek kimaradnak**. Külön szabályhoz a jóváhagyott tűrés-JSON-t válaszd ki. A közös fájlt a próba nem írja át.
+
+A PASS szövegből, koordinátapárból vagy nulla szélességű tűrésből nem gyártunk szórást. Az egyoldali határ Cpk-hoz még jó lehet. Az itteni R&R-próbához mindkét határ kell. Egyetlen CSV-értékből nem lehet megmondani, javult vagy romlott-e a képesség. Ilyen összehasonlításhoz a méréseket tartalmazó riporttal indíts auditot.
+
 ### Még csak a forrásaim vannak meg
 
-Az **Új riport** alatt válaszd a vizsgálat típusát, majd a forrást.
+Fent **RIPORT KÉSZÍTÉSE**, mellette **Cpk** vagy **R&R**, alatta **Mért adatok**. Balra van öt pluszjeles gomb. Ha van egy Wide Exceled meg egy mappányi .dcl-ed, add hozzá először az egyiket, aztán a másikat. Mind a kettő ott marad a listán. A Cpk-nak és az R&R-nek saját listája van, oda-vissza kattinthatsz közöttük.
+
+Az egy mappából külön kijelölt .dcl-eket együtt dolgozza fel, akkor is, ha kétszer tallóztál. Másik mappa, másik futás. Ha két vizsgálat .dcl-jei össze vannak ömlesztve egy helyen, előbb válaszd szét őket. A mappát meg a benne lévő fájlokat ne add hozzá egyszerre, mert kétszer fogod feldolgozni ugyanazt.
 
 | Mi van nálad? | Mit adj hozzá? |
 | --- | --- |
@@ -96,7 +157,9 @@ Az **Új riport** alatt válaszd a vizsgálat típusát, majd a forrást.
 | DCL-mappa | Azt a könyvtárat, ahol közvetlenül a DCL-ek vannak. |
 | Csoportosított DCL | R&R-nél a tíz kör közös mappáját. Cpk-nál az egymástól független gyártási minták mappáit tartalmazó könyvtárat. |
 
-Töltsd ki a fejlécet, és tallózd be a megfelelő magyar vagy angol Excel-sablont. A közös tűrésbeállítást csak akkor válaszd ki külön, ha másik jóváhagyott JSON-t használsz. A célmappa legyen a bemeneti mappán kívül. Több forrást csak akkor futtass együtt, ha a fejlécük is azonos.
+Tallózd be a megfelelő magyar vagy angol Excel-sablont. A közös tűrésbeállítást csak akkor válaszd ki külön, ha másik jóváhagyott JSON-t használsz. A célmappa legyen a bemeneti mappán kívül.
+
+Lent kattints a **Cpk-riport készítése** vagy az **R&R-riport készítése** gombra. A program meghívja a `cpkmain.py` vagy az `rrmain.py` fájlt. A lista mellett látod, hány külön futás lesz. Egy futásból több Excel is kijöhet, például ha a Cpk-hoz három almappát adtál meg egyben.
 
 R&R-nél ellenőrizd a darabok és a körök sorrendjét, mielőtt jóváhagyod a másolást. A tíz külön mappába rendezett sorozatnál is vesd össze az azonosítókat a mérési naplóval. A Cpk-hoz ne használd fel ugyanannak a tíz terméknek az ismételt méréseit.
 

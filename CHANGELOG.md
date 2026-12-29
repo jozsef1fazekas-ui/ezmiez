@@ -1,54 +1,59 @@
-# Mi változott? – 1.0
+# Mi változott a rev1.1-ben?
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md) · [Mi van még hátra?](TODO.md)
 
-## Az ablak meg a 101
+## Ugyanazt tudja a GitHubon lévő program?
 
-Az **F1** alatt most ugyanabból indulunk ki, mint amikor valaki letesz eléd száz .dcl-t. Hány különböző panel volt? Az 5,2 ohmos ellenálláson végigszámoljuk, hogy lehet minden darab PASS, miközben a Cpk csak 0,67. Ha egy egész adag LED-hez kérsz próbát, arra is van példa.
+A [2026. december 29-én ellenőrzött main](https://github.com/jozsef1fazekas-ui/ezmiez/tree/5b8fe7a52aba87085ce663c350d16c13d20f5172) és a rev1.1 között akkor látod legjobban a különbséget, ha egymás után hozzáadsz egy Tracey meg egy Wide Excelt.
 
-Az ablak neve **cpk+rr ( és más bullshit)**. Fent a skála mellett a sárga gombokon látod, épp mit csinálsz.
+| Mit csinálsz? | GitHub · 5b8fe7a | rev1.1 |
+| --- | --- | --- |
+| Riportot készítesz vagy auditálsz | Az **Új riport** és az **Excel ellenőrzése** között váltasz. | Külön **RIPORT KÉSZÍTÉSE** és **AUDIT** gomb van. A pipa és a színes sáv mutatja, melyik aktív. |
+| A Tracey után Wide-ot adsz hozzá | Forrástípusonként külön listát látsz. Visszaváltáskor megvan az előző is. | Egy vizsgálattípuson belül együtt látod a forrásokat. A két Excel külön fut. |
+| Három mappához három különböző terméknév kell | A főablakban megadott fejléc az egész listára érvényes. | Riportonként felugrik a fejléc. Egy pipával átviheted a hátralévő riportokra is. |
+| Egy teszteres CSV-ből készítenél próbasorokat | Ehhez még nincs külön menüpont. | A **CSV-próba** megkeresi az eredménytáblát. Átnézheted a tűréseket, majd soronként vagy csoportonként megadhatod a célokat. |
+| Már megfelelő jellemzőhöz kérsz próbát | Ezt már tudja. Előtte visszakérdez. | Ugyanígy működik. Arról külön dönthetsz, hogy elfogadsz-e romlást a próbában. |
+| A kért sávhoz romlana egy védett mutató | A program elveti a mintát. | Alapból továbbra is elveti. Ha külön kéred, megmutatja a régi és az új értékeket. Csak jóváhagyás után menti a rosszabb próbát. |
 
-Ha az Excel formázott szövegként adta vissza, hogy PASS, azon eddig elakadhatott a próbaeredmények listája meg az összesítő. Most már ezt is beolvassuk. Üres cellánál „Ismeretlen állapot” jelenik meg.
+## Melyik fájl változott?
 
-Ha a 8%-os R&R-re is kérnél próbaadatot, most már azt is kijelölheted. 10%-os határnál ez már jó, úgyhogy a program előbb megmutatja, melyik sorokról van szó. Eldöntöd, hogy ezeket is kéred-e, vagy menjen tovább a többivel. Ha a következő Excelben is van ilyen, annál megint megkérdezi. Az eredeti mérés megmarad.
+- A [gui.py](gui.py) az egyetlen indító. A 101-ben benne van a fejléc, a CSV-próba és a romló mutatók példája is.
+- A [csv_study.py](csv_study.py) új fájl. A forrásból a jellemzőket, az azonosítókat, a mért értéket és a tűréseket olvassa ki. A hozzájuk gyártott adatok külön, feltűnően megjelölt próbariportba kerülnek.
+- A [Cpk-audit](cpk_measurement_audit.py) és az [R&R-audit](rr_measurement_audit.py) a jóváhagyott romlást `SYNTHETIC_DEGRADED` jelöléssel menti. A **Notes** oszlopból később is kiderül, mi mennyit változott. A parancssori próbánál maradt a korábbi védelem.
+- Mind a kilenc magyar leírást átnéztük. A [kézikönyvben](MANUAL.md) megtalálod a lépéseket, a [szótárban](ABBREVIATIONS.md) a feliratokat és a képleteket.
 
-## Mi segít az auditnál?
+A két riportkészítő, az R&R lapelrendezése, a DCL-átalakítók, a közös tűrésmodul és a JSON fájl bájtra egyezik az ellenőrzött GitHub-változattal. A rev1.1-hez nem módosítottunk Excel-bázist, statisztikai képletet vagy színezési szabályt.
 
-- **101 • Súgó** – az F1 gombbal is előhívhatod a magyar útmutatót.
-- Indításkor külön határt adhatsz az NDC, DR, SICC, EV és AV mutatóknak, Cpk-nál a Cp, Cpl és Cpu értékeknek. Az üres mezők a megszokott ellenőrzést hagyják érvényben.
-- Az eredményt új lapon kérheted a riport másolatában, vagy külön Excelben, a mérési lapok nélkül. A választás a teljes futásra érvényes.
-- A program jelzi a hasonló fényáramok, ellenállások és kapacitások közül kiugró Cpk- és R&R-értékeket. Az összehasonlítás az eredeti adatokat használja.
-- A kerekített próbát a többi védett mutatóval is összevetjük. Ha valamelyik rosszabb lenne, a program elveti a jelöltet. A [kézikönyvben](MANUAL.md) megtalálod a részleteket.
+## Mit próbáltunk ki?
 
-## Egy helyről indul az egész
+| Próba | Eredmény |
+| --- | --- |
+| Tracey, Wide, külön .dcl-ek, sima és csoportosított mappa | Az öt forrástípussal hét Cpk- és öt R&R-riport készült. |
+| Három Cpk-mappa | Külön fejléccel és egy közös fejléccel is lefutott. A kezdő nullák megmaradtak. |
+| R&R-fejléc | A két összesítőn egyezett a termék neve, azonosítója és a mérőeszköz neve. |
+| Rosszabb próba | Mindkét auditban kipróbáltuk az elfogadást és a kihagyást. Kihagyáskor nem került próbaérték a sorba. |
+| CSV-próba magyar és angol bázissal | Mindkét nyelven készült Cpk- és R&R-riport. A magyar példákat az auditokkal is visszaellenőriztük. |
 
-A [gui.py](gui.py) és az [ezmiez_gui.py](ezmiez_gui.py) ebben a kiadásban ugyanazt tudja. Elég az egyiket elindítani. Ha már kész a riportod, mehet egyből az audit. Ha még csak a teszterből van meg az Excel, válassz Tracey vagy Wide exportot. A .dcl-eket ömlesztve és mappákba rendezve is odaadhatod neki. A [kézikönyvben](MANUAL.md) ott van az is, hogy lesz ebből Windows alatt EXE.
+A teszteres CSV-ben **119 eredménysor** volt. A D25, D26 és D27 STOP_INTE és STOP_WAVE sorainál a két számot a példa kedvéért kész határként vettük. Ezt a hat sort a tesztleírás alapján még ellenőrizni kell.
 
-- Egy céltartományt adhatsz az összes kijelölt riporthoz. Ha egy csoportnak más célt szeretnél, keress rá a jellemzőkre, jelöld ki őket, és egyszerre állítsd át a tartományukat. A mért és a próbához számolt eredmény egymás mellett látható.
-- Cpk-nál kérhetsz csak ellenőrzést is. R&R-nél egy táblában válaszolhatsz több jelzésre. Minden mutatónak megmarad a saját értékelése és teendője.
-- A két auditprogramot együtt frissítsd. A parancssori futtatás is megmaradt. A program külön mappába dolgozik, a színezést továbbra is az Excel kezeli.
+| Szimuláció | Felhasznált sorok | Kért cél | Mentett adatokból visszaszámolva |
+| --- | ---: | ---: | ---: |
+| Cpk, 30 darab | 91 | 1,70–2,00 | 1,709–2,000 |
+| R&R, 90 + 10 mérés, MSA4 tűrésarány | 88 | 5–9% | 5,020–8,964% |
 
-## Miért van két összesítő az R&R-ben?
+A 28 kihagyott sorban szöveg, koordinátapár, hiányzó vagy nulla szélességű tűrés volt. Az R&R-nél további három sorhoz csak egy határ volt meg. Az 5-ös NDC-vel készült példában a study arány 24,83% körül alakult. Aki csak az 5–9%-ot nézi, az pont ezt a jelzést hagyja ki.
 
-Ha eddig a `RECAPITULAT` lapon nézted a régi VALEO/QS9000 eredményt, ott is maradt. Lapozz át a `RECAPITULAT MSA4` fülre. Ugyanabban a sorban látod ugyanazt az alkatrészt, csak már az MSA4 szerint számolva. K-ban a tűrésarány, L-ben a minősítés. A régi, egyfüles összesítőt tartalmazó riportjaidat se kell kidobnod.
+A próbák képernyő nélkül futottak. A Windowsos ablakot, az EXE-t, az Excel újraszámolását és a nyomtatási képet még ellenőrizni kell.
 
-## Riportok ellenőrzése
+## Mi volt már meg a rev1.1 előtt?
 
-Ha egy kondinál az EV is sok, meg az NDC is kevés, mindkettőről kapsz jelzést. Soronként eldöntheted, hogy jó-e a javasolt teendő, írsz helyette sajátot, vagy erre még alszol egyet. A teljes eredményt, a jelzéseket és az intézkedési tervet külön CSV-kben találod. Ha kérdések nélkül indítod, intézkedési terv nem készül.
+- A **101 • Súgó** az F1-gyel is elérhető. A **Kivétel** a kijelölt sorokat, az **Ürítés** az aktuális lista tartalmát veszi le. A fájlok a helyükön maradnak.
+- Meglévő riportot újra lehet auditálni. Kérhetsz új lapot a másolatban, vagy külön összesítő Excelt. Az R&R-nél minden alkalmazható mutatóhoz saját jelzés és teendő tartozik.
+- Az NDC, DR, SICC, EV, AV, Cp, Cpl és Cpu ellenőrzéséhez külön határt adhatsz meg. A kiugró értékeknél az azonos feltételekkel mért ellenállásokat, fényáramokat és kapacitásokat külön hasonlítjuk össze.
+- A két összesítős R&R-bázisban a régi VALEO/QS9000 eredmény a `RECAPITULAT`, az új a `RECAPITULAT MSA4` fülön van. A tűrésarányt a K, a minősítést az L oszlopban keresd. A korábbi elnevezéseket az audit továbbra is felismeri.
+- A korábbi sablonmunkánál a beállítható angol Cpk-bázis két régi színezési szabályát javítottuk. A fix cél maradt 1,67. A feltételes formázást továbbra is kizárólag Excelben szerkesztjük.
 
-Az összesítést az új másolat `RR AUDIT` lapján találod. Ha egy már ellenőrzött fájllal folytatnád, add meg a teljes nevét. Mindkét audit újabb másolatot ment, új lappal. A korábbi lapok és a mért adatok megmaradnak.
-
-## Több riport kipróbálása egyszerre
-
-Az R&R-nél százalékban, a Cpk-nál indexértékben adhatod meg a próba tartományát. A **Csak az eltérők** mód kihagyja a megfelelő sorokat. A többiekhez különböző célértékeket választ. A próbaadatokat külön tesztlapra írja. A [kézikönyvben](MANUAL.md) mindkettőre találsz példát.
-
-## Excel-sablonok
-
-A hét sablonban ezer jellemzőig készítettük elő a színezést. A feltételes formázást csak Excelben lehet módosítani. A beállítható angol Cpk-ban javítottuk az állítható céllal ütköző két régi szabályt. A fix változat határa továbbra is 1,67.
-
-Az új R&R-sablonokban az MSA4 elnevezést használjuk. Az audit a korábbi riportok régi módszernevét is felismeri.
-
-## A próbák eredményei
+## Korábbi mérések és próbák
 
 ### Mi jött ki a tíz darab méréséből?
 
@@ -70,6 +75,6 @@ Kapcsolók nélkül terminálban a B gombbal választhatod. A `--batch` egyszer 
 - A három Cpk-próbariport mindegyikében hat eltérő értéket kaptunk 1,70 és 2,00 között. Egy megfelelő sor változatlan maradt, egyhez nem sikerült megfelelő próbasort készíteni.
 - A mentett, kerekített adatokból újraszámoltuk a mutatókat. Kipróbáltuk az ismételt futást, a kérdéseket és a hibás tartományokat is. A korábbi munkalapok XML-tartalma változatlan maradt.
 
-A célsáv a kiválasztott mutatóra érvényes. A többi védett mutató romlása kizárja a próbasort. A mért eredményeket a fenti táblázatban látod.
+A célsáv a kiválasztott mutatóra érvényes. A fenti próbákban a többi védett mutató romlása kizárta a próbasort. A mért eredményeket a fenti táblázatban látod.
 
 A [teendők között](TODO.md) megtalálod a további ellenőrzéseket, köztük az asztali Excelben és a Windowsos gépen elvégzendő próbákat.

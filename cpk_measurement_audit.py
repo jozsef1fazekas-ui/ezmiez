@@ -251,7 +251,7 @@ def preserves_cpk(before, trial, lo, hi, chart_target=None):
         for k, v in before.items())
 
 
-def batch_sample(values, lo, hi, digits, band, aim, rng, chart_target=None):
+def batch_sample(values, lo, hi, digits, band, aim, rng, chart_target=None, *, allow_loss=False):
     """Accept only rounded samples whose independently computed Cpk lies in band."""
     low, high = band
     step = 10.0 ** (-digits)
@@ -259,7 +259,7 @@ def batch_sample(values, lo, hi, digits, band, aim, rng, chart_target=None):
         return None
     best = None
     before = cpk_stats(values, lo, hi, chart_target)
-    if not before or high < before["Cpk"]:
+    if not before or (not allow_loss and high < before["Cpk"]):
         return None
     for attempt in range(80):
         if lo is not None and hi is not None:
@@ -285,7 +285,7 @@ def batch_sample(values, lo, hi, digits, band, aim, rng, chart_target=None):
         achieved = capability(sample_values, lo, hi)
         if achieved is None or not low <= achieved <= high:
             continue
-        if not preserves_cpk(before, sample_values, lo, hi, chart_target):
+        if not allow_loss and not preserves_cpk(before, sample_values, lo, hi, chart_target):
             continue
         if best is None or abs(achieved-aim) < abs(best[0]-aim):
             best = achieved, sample_values
@@ -747,6 +747,31 @@ def process_report(args, source, dest):
                 low, high = band
                 digits = resolution(vals)
                 result = batch_sample(vals, lo, hi, digits, band, aim, rng, chart_target)
+                degraded = False
+                confirm_loss = getattr(args, "confirm_loss", None)
+                if result is None and callable(confirm_loss):
+                    candidate = batch_sample(vals, lo, hi, digits, band, aim, rng, chart_target, allow_loss=True)
+                    if candidate:
+                        before = cpk_stats(vals, lo, hi, chart_target)
+                        after = cpk_stats(candidate[1], lo, hi, chart_target)
+                        losses = []
+                        for key, old in before.items():
+                            if key not in after or not math.isfinite(after[key]):
+                                break
+                            new = after[key]
+                            if new < old and not math.isclose(new, old, rel_tol=1e-12):
+                                sign = -1 if key.startswith("-") else 1
+                                losses.append(f"{key.lstrip('-')}: {sign*old:.9g} → {sign*new:.9g}")
+                        else:
+                            if not losses or confirm_loss(rec[1], rec[0], losses) is True:
+                                result = candidate
+                                if losses:
+                                    degraded = True
+                                    rec[7] += " | CONFIRMED SYNTHETIC DEGRADATION: " + "; ".join(losses)
+                            else:
+                                rec[7] += " | Degradation declined"
+                                rec[6] = "SKIPPED"
+                                continue
                 rec[4] = aim
                 rec[7] += f"; synthetic Cpk range [{low}, {high}]; {digits} decimal places"
                 if result is None:
@@ -754,7 +779,7 @@ def process_report(args, source, dest):
                     rec[7] += "; no in-range sample retained at source precision without worsening protected statistics"
                     continue
                 achieved, generated = result
-                rec[5:7] = achieved, "SYNTHETIC_VALIDATED"
+                rec[5:7] = achieved, ("SYNTHETIC_DEGRADED" if degraded else "SYNTHETIC_VALIDATED")
                 for c, old, value in zip(indices, vals, generated):
                     lineage.append([ws.title, f"{get_column_letter(c)}{rec[1]}", old, value,
                                     f"SYNTHETIC TEST ONLY. Cpk [{low}, {high}]; {rec[0]}"])
@@ -800,7 +825,7 @@ def process_report(args, source, dest):
             scope = ("Conforming trials require confirmation." if allow_pass else
                      f"Original Cpk below {threshold:g} only.")
             description = (f"{label} {scope} "
-                           "PASS rows use original data. Only trials preserving the protected Cpk statistics are retained.")
+                           "PASS rows use original data. SYNTHETIC_DEGRADED requires explicit approval. See Notes for changes.")
             xml = audit_xml(records, headers, seed, lineage, source_digest,
                             f"{source.name} | {description}")
             if getattr(args, "separate", False):

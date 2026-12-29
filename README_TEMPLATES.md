@@ -1,8 +1,20 @@
 # Bázis Excel – átírtam, elmentettem, mégis a régi jön fel
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
-Én ilyenkor először azt nézném meg, hogy egyáltalán azt az Excelt nyitotta-e meg a program, amit egész délelőtt szerkesztgettem. Ha ugyanaz a fájlnév a saját gépeden meg a hálózaton is megvan, simán dolgozhattál a másikon. A menüben a **teljes útvonalat** nézd. Az új R&R-bázisban egymás mellett van a két RECAPITULAT fül. Mind a négyben.
+Ha egész délelőtt szerkesztgetted a bázist, délután meg ugyanaz a régi grafikon jön fel, először a teljes útvonalat nézd meg. Lehet ugyanilyen nevű fájl a gépeden és a hálózaton is.
+
+## A rev1.1 miatt új bázis kell?
+
+A meglévő, jóváhagyott bázisaidat használd tovább. A rev1.1-ben az ablak és a próbaadatok kezelése változott. A számításokat, a sablonok nevét és a feltételes formázást békén hagytuk.
+
+| Mit szeretnél? | Mit nézz meg? |
+| --- | --- |
+| Riport valódi mérésből | **RIPORT KÉSZÍTÉSE → Mért adatok**. Az **Excel-sablon** mezőben nézd meg a fájl útvonalát. |
+| Szimuláció a teszter CSV-jéből | **CSV-próba**. Ugyanazt a jóváhagyott Cpk- vagy R&R-bázist válaszd. A kész próba neve `SYNTHETIC_TEST_ONLY` kezdetű. |
+| Már kész a riport | **AUDIT**. Itt magát a riportot add hozzá. A program új összesítőt készít, a meglévő füleket megtartja. |
+
+A két összesítős R&R-bázisban a **RECAPITULAT** és a **RECAPITULAT MSA4** egymás mellett van. Egy régi, egyfüles összesítőt tartalmazó riport auditja után se keress benne utólag hozzáadott MSA4-lapot.
 
 ## Hova tegyem a hét fájlt?
 

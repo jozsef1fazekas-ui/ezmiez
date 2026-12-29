@@ -59,6 +59,10 @@ def rr_score(values, k, basis, width):
 
 
 def regression_reason(before, after):
+    return next((name for name,_,_ in regression_changes(before, after)), None)
+
+
+def regression_changes(before, after):
     """Compare two runs of the same audit, ignoring formula cache and peer annotations."""
     higher = {'NDC', 'Unrounded NDC', 'DR', 'SICC', 'Means outside Xbar limits %',
               'Pooled capability ratio', 'PV study %', 'PV contribution %'}
@@ -74,25 +78,29 @@ def regression_reason(before, after):
             continue
         new = index.get((name,old['cell']))
         if not new or new['status']=='N/A' or ranking[new['status']] > ranking[old['status']]:
-            return name
+            yield name, old, new
+            continue
         a, b = num(old['value']), num(new['value'])
         if a is None:
             continue
         if b is None or not math.isfinite(b):
-            return name
+            yield name, old, new
+            continue
         if math.isclose(a,b,rel_tol=1e-12):
             continue
         if name in higher and b<a:
-            return name
+            yield name, old, new
+            continue
         if (name in lower or old['criterion']=='= 0' or
                 name.startswith(('EV ', 'AV ', 'GRR ', 'Legacy EV ', 'Legacy AV ', 'Legacy GRR '))) and b>a:
-            return name
+            yield name, old, new
+            continue
         if name.endswith(' deviation') and abs(b)>abs(a):
-            return name
-    return None
+            yield name, old, new
+            continue
 
 
-def rr_sample(core, original, k, basis, width, band, aim, rng, increment, guard):
+def rr_sample(core, original, k, basis, width, band, aim, rng, increment, guard, *, allow_loss=False):
     """Scale deviations within each part. Keep the 10 part identities and trial order."""
     centers = [st.mean(core[p::10]) for p in range(10)]
     digits = decimal_places(core)
@@ -100,7 +108,7 @@ def rr_sample(core, original, k, basis, width, band, aim, rng, increment, guard)
     best = None
     if basis == "study" and (original >= 100 or min(centers) == max(centers)):
         return None  # Cannot create discrimination from zero part spread.
-    if original <= 0 or low > original:
+    if original <= 0 or (not allow_loss and low > original):
         return None
     for attempt in range(36):
         target = aim if not attempt else rng.uniform(low, high)
@@ -123,7 +131,7 @@ def rr_sample(core, original, k, basis, width, band, aim, rng, increment, guard)
         score = rr_score(values, k, basis, width)
         if score is None or not low <= score <= high:
             continue
-        if score > original or not guard(values):
+        if (not allow_loss and score > original) or not guard(values):
             continue
         if best is None or abs(score-aim) < abs(best[0]-aim):
             best = score, values
@@ -187,6 +195,32 @@ def simulate(a, k, cols, get, records, suppressed, bad_formula, digest, evaluate
                 rejected[reason] += 1
             return not reason
         result = rr_sample(core, row[3], k, a.basis, width, band, aim, rng, increment, guard)
+        degraded = False
+        confirm_loss = getattr(a, "confirm_loss", None)
+        if result is None and callable(confirm_loss):
+            candidate = rr_sample(core, row[3], k, a.basis, width, band, aim, rng, increment,
+                                  lambda values: True, allow_loss=True)
+            if candidate:
+                trial = []
+                evaluate(c, trial, candidate[1])
+                changes = list(regression_changes(baseline[row[1]], trial))
+                losses = []
+                for name, old, new in changes:
+                    if not new or new['status'] in ('N/A','UNDEFINED') or (
+                            num(old['value']) is not None and num(new['value']) is None):
+                        rejected[name] += 1
+                        break
+                    losses.append(f"{name}: {old['value']} ({old['status']}) → {new['value']} ({new['status']})")
+                else:
+                    if not losses or confirm_loss(row[1],row[0],losses) is True:
+                        result = candidate
+                        if losses:
+                            degraded = True
+                            row[7] += " | CONFIRMED SYNTHETIC DEGRADATION: " + "; ".join(losses)
+                    else:
+                        row[7] += " | Degradation declined"
+                        row[6] = "SKIPPED"
+                        continue
         if result is None:
             row[6] = "NO_VALID_SAMPLE"
             if rejected:
@@ -197,7 +231,7 @@ def simulate(a, k, cols, get, records, suppressed, bad_formula, digest, evaluate
                 row[7] += " | Check precision, part spread and requested interval"
             continue
         achieved, values = result
-        row[5:7] = achieved, "SYNTHETIC_VALIDATED"
+        row[5:7] = achieved, ("SYNTHETIC_DEGRADED" if degraded else "SYNTHETIC_VALIDATED")
         for r,(old,new) in enumerate(zip(core, values),5):
             trace.append([SHEET, f"{row[1]}{r}", old, new,
                           f"SYNTHETIC TEST ONLY | {row[0]} | {metric} [{low}, {high}]"])

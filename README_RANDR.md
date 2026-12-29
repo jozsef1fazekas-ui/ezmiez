@@ -1,10 +1,18 @@
 # R&R 101 – ugyanaz a panel, ugyanaz a teszter, akkor mitől más?
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
 Fogj egy panelt, tedd be, mérd meg, vedd ki. Még kétszer ugyanezt. A „vedd ki” részt ne spórold meg, ha a befogást is vizsgáljátok. Ha csak háromszor megnyomod a Startot, az életben nem fog kiderülni, hogy harmadszorra már ferdén állna benne a panel. Ha nálad is ugrál az érték, először az érintkezést, a befogást meg a műszert nézd meg. Ez az ismételhetőség, az Excelben **EV**.
 
 Most add oda a kollégádnak is. Nálad háromszor ugyanannyi, nála háromszor ugyanannyi, csak nála mindig több. Na, ilyenkor érdemes megnézni, ki hogy rakja be a panelt. Itt jön képbe a reprodukálhatóság, az **AV**.
+
+## Hol kezdjem az ablakban?
+
+- Már szétpakoltad a köröket? **RIPORT KÉSZÍTÉSE → R&R → Mért adatok → + Csoportosított DCL**. Azt a mappát add meg, amelyikben mind a tíz almappa benne van.
+- Kész a riport? **AUDIT → R&R → Excel hozzáadása**. Az **Intézkedési terv áttekintése** alatt az EV-re és az AV-ra külön is válaszolhatsz.
+- Csak egy teszteres CSV-d van? **RIPORT KÉSZÍTÉSE → R&R → CSV-próba**. Ilyenkor a program az egész mérési sorozatot előállítja a próbához. Ebből nem derül ki, mennyire jól mér a gép.
+
+Riportkészítéskor a fejlécbe a termék neve, a termékazonosító és a mérőeszköz neve kell. Ha beírod, hogy `0000123`, a két összesítőn is a nullákkal együtt keresd.
 
 ## Tíz darabom van. Hogy lesz ebből száz fájl?
 
@@ -215,6 +223,18 @@ Az `5 9` itt 5–9%-ot jelent. A `--batch` egyszer kérdezi meg a két határt a
 A parancssorban a már megfelelő sorok kimaradnak. Ha a 8%-os sorra is kíváncsi vagy, az ablakban válaszd a **Kézi kiválasztás** módot. A program visszakérdez, mielőtt ehhez is próbát csinál. A célok változhatnak, a kerekített adatokat újra ellenőrzi.
 
 A másolat `RR SYNTHETIC TEST` fülén látod, mi jött ki. Ha itt sikerült 7%-ot csinálni, attól még a gépnél mért 12% ugyanúgy 12%. Az eredeti mérés és a róla hozott döntés megmarad.
+
+### A tűréshez képest 7%, a study meg majdnem 25%. Elszámoltuk?
+
+A CSV-próbában válaszd az **MSA4 · tűrés %** sort, írj be alulra és felülre is 7-et, az NDC-hez pedig 5-öt. A tűrésarányhoz a két rajzi határ távolságát használjuk. A study százaléknál az számít, mennyire szóródnak a darabok a mérési zajjal együtt. Ugyanabból a próbából így jöhet ki 7% és nagyjából 24,83%.
+
+Ha a **Próba alapja** mezőben átváltasz **MSA4 · study %** értékre, már közvetlenül a study arányt kéred. Az 5-ös NDC és a 7%-os study nem fér össze. Hagyd üresen az NDC-t, ha arra vagy kíváncsi, mennyi adódik a választott study értékből.
+
+Az **AV/GRR %** mezőben a két szórás arányát adod meg. Ha 25-öt írsz be, az AV a GRR negyede. Ha a teljes varianciából való részesedést nézed, ott már a négyzetük aránya számít, vagyis ebben a példában 6,25% a GRR varianciájából.
+
+### És ha a már meglévő méréshez kérek rosszabb próbát?
+
+Az auditban külön engedélyezd, hogy a romló mutatókat is megmutassa. Ha a 7%-os tűrésarányból 15%-ot kérsz, nézd meg az NDC-t is a változások között. Az elfogadott próba `SYNTHETIC_DEGRADED` jelölést kap a külön lapon. Az eredeti 90 mérés és a tíz EXTRA marad a helyén.
 
 ## Melyik fájlban keressem a hibát?
 

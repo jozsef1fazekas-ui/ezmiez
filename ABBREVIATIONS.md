@@ -1,6 +1,6 @@
 # Mi a rák az az EV, AV, GRR, NDC meg a többi?
 
-**Ezmiez 1.0** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
+**Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md)
 
 Ha az Excelben összefutottál három nagybetűvel, és csak azt akarod tudni, mi a csudát jelentenek, **Ctrl+F**, írd be úgy, ahogy a cellában van. Benne hagytam az angol neveket is. A képletek lejjebb vannak, ha valaki nagyon ráér, vagy nem hisz az Excelnek.
 
@@ -535,6 +535,20 @@ A hiányos R&R esetén `--allow-incomplete` mellett a sorszámozott `01.dcl`–`
 | `merged.txt`, `limits.txt` | Importált mérések és határok segédfájljai |
 | `output_multi_col.txt` | R&R mérési körök segédfájlja |
 
+## A CSV-ben két ID van. Melyik mire jó?
+
+A teszter fájljában előbb a történetét látod annak, hogy merre járt a panel, aztán jönnek a mérések. Mindkét táblázat kezdődhet ugyanazzal a két betűvel meg számmal. Ezért a program az alábbi hat oszlopot együtt keresi.
+
+| Mező | Mit nézz benne? |
+| --- | --- |
+| `ID1` | Az eredménysor azonosítója. Ha ugyanaz a név kétszer fordul elő, ezzel különböztetheted meg őket. |
+| `ID2` | Az eredménytáblában a mérési esemény azonosítója. Egy CSV-próbához egy eseményt adj meg. |
+| `Measure` | A jellemző neve, a végén zárójelben gyakran ott a névleges érték is. |
+| `Value` | Amit a teszter kiírt. Lehet szám mértékegységgel, szöveg vagy koordinátapár. |
+| `Low_limit`, `High_limit` | Nézd meg, hogy százalékokról vagy kész határokról van-e szó. Az értelmezéshez a közös tűrésbeállítást használjuk. |
+
+A **SYNTHETIC CSV** fülön a **Source value** az eredeti CSV-érték, a **Target** a kért cél, mellette a próbasorból számolt érték. Az `ID1` és az `ID2` egyikét se másold automatikusan a fejléc termékazonosítójához.
+
 ## Mire kérdez rá az audit?
 
 A Cpk próbáját a `SYNTHETIC TEST AUDIT` lapon, az R&R próbáját az `RR SYNTHETIC TEST` lapon találod. Mindkét program külön másolatot ment. A `--batch` egyszer kér határokat, a `--range` után rögtön beírhatod őket. R&R-nél százalékot, Cpk-nál indexértéket adj meg.
@@ -556,6 +570,8 @@ Ugyanaz a jellemző már harmadszor van az R&R-listán? Nézd meg mellette a mut
 | `PLANNED` / `DEFERRED` | Tervezett / elhalasztott felhasználói intézkedés |
 | `UNREVIEWED` | Ezt a jelzést még nem nézted át. |
 | `SYNTHETIC_VALIDATED` | A próbaadatból visszaszámolt mutató belefér a kért tartományba. |
+| `SYNTHETIC_DEGRADED` | Jóváhagytad, hogy egy vagy több védett mutató romoljon a próbában. A **Notes** oszlopban látod, melyik mennyit változott. |
+| `SKIPPED` | Kimaradt a próbából. Ilyen például, ha nem kérted a felajánlott rosszabb mintát. |
 | `NO_VALID_SAMPLE` | Nem sikerült megfelelő próbasort készíteni. |
 
 | R&R auditkritérium | Alapbeállítás |
