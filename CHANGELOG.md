@@ -2,6 +2,12 @@
 
 **Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md) · [Mi van még hátra?](TODO.md)
 
+## 2026. december 30. – Egy sorban van az X és az Y?
+
+Cpk- és R&R-riport készítésekor most már kiválaszthatod, melyik LED színkoordinátáit szeretnéd külön látni. A **Maradjon egyben** gombbal átugorhatod a bontást. Ha kérsz bontást, a program másolatokon dolgozik. Az ablakhoz a `gui.py` és a `dcl_checker_chromamain.py` fájlt együtt cseréld. A külön indított parancssori program továbbra is az eddigi módon működik.
+
+A [kézikönyvben](MANUAL.md) és az F1-gyel elérhető 101-ben a mintafájl egyik LED-jén mutatjuk meg a lépéseket.
+
 ## 2026. december 30. – Száz fájl, két kör fordítva
 
 R&R-nél indításkor megjelenik a tíz darab és a tíz kör. Ha csak a negyedik panel két mérése cserélődött fel, az egyik fájlt húzd a másikra. Ha az egész kör, a fejlécet fogd meg. A jóváhagyott sorrendet az `rr_grouping_manifest.csv` őrzi. [Így nézheted meg, hova került egy mérés.](README_RANDR.md)

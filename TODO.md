@@ -6,6 +6,13 @@ Ha csak azt akarod tudni, mi változott a GitHubon lévő programhoz képest, a 
 
 ## P0 – éles használat előtt
 
+### Szétbontotta azt a LED-et, amit kijelöltem?
+
+- [x] A `sample dcl.dcl` hét párjából a Cpk-próbában egyet választottunk ki. A `4D1_CIEX` két értéke külön sorba került, a `4D2_CIEX` egyben maradt. Magyar és angol riportot is ellenőriztünk Cpk-val és R&R-rel. Az R&R-próbában száz mérési helyen néztük meg az X-et és az Y-t.
+- [x] Kipróbáltuk a teljes kijelölést, az egyben hagyást, az ellenőrzést és a megszakítást. Volt hibás pár, ismeretlen név, már szétbontott sor, megadott tűrés és sorszámhoz kötött beállítás is. A forrásfájlok megmaradtak.
+- [x] Bekapcsolt Chroma ellenőrzéssel mind az öt forrástípust végigpróbáltuk színkoordináták nélkül is. Hét Cpk- és öt R&R-riport készült.
+- [ ] Windows alatt próbáld ki az ablakot egérrel és Ctrl-lal. A szimulált gombnyomások után ezt még valódi kijelzőn is meg kell nézni. Excelben számoltasd újra a riportot, és vesd össze a két koordinátát az eredeti DCL-lel.
+
 ### Azt húztam át, amit kellett?
 
 - [x] A próbában egy panel A1 és A2 mérését felcseréltük. A mentett R&R-riportban mind a száz érték a jóváhagyott fájlból került a helyére. A másolatokat az eredeti fájlokkal is összevetettük.

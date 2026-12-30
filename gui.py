@@ -542,6 +542,167 @@ def generate(j, items, dest, ask):
     return build_reports(j,root,ask)
 
 
+def chroma_review(job, root, ask):
+    """Inspect only staged study files. Keep the approved DCL layout intact."""
+    import dcl_checker_chromamain as checker
+    import tolerance_policy
+    from collections import defaultdict
+    if job.rr:
+        import rrmain
+        groups={root:[p for p in rrmain.discover(root,getattr(job,'incomplete',False)) if p]}
+    else:
+        groups=defaultdict(list)
+        for path in checker.discover(root)[1]:
+            groups[path.parent].append(path)
+    if 'split_names' not in inspect.signature(checker.inspect_file).parameters:
+        raise ValueError('A Chroma ellenőrzéshez frissítsd a dcl_checker_chromamain.py fájlt is.')
+    checking=getattr(job,'check_only',False)
+    pending={}
+    audit=[]
+    summaries=[]
+    total=0
+    alerts=0
+    for folder,files in groups.items():
+        by_name=defaultdict(dict)
+        problems=[]
+        inspections={}
+        config=next((p for p in (folder/'tolerance_config.json',root/'tolerance_config.json',
+                                 HOME/'tolerance_config.json') if p.is_file()),None)
+        policy=tolerance_policy.load_policy(job.policy or config)
+        last_override=max(policy.index_overrides,default=0)
+        unsafe=False
+        invalid=set()
+        blocked={}
+        for path in files:
+            rel=str(path.relative_to(root))
+            try:
+                result=checker.inspect_file(path)
+            except (UnicodeError,ValueError) as exc:
+                result=checker.Inspection(path.read_bytes())
+                result.note(0,'','','ERROR',str(exc))
+            inspections[path]=result
+            for line,name,value,x,y,action,reason,*specs in result.audit:
+                if action=='SPLIT':
+                    by_name[name].setdefault(path,[]).append((line,x,y))
+                if action in ('ERROR','WARNING'):
+                    problems.append(f'{rel}  /  {line}. sor  /  {name}  ·  {reason}')
+                    if action=='ERROR':
+                        invalid.add(name.casefold())
+                        if not name:
+                            unsafe=True
+        options=[]
+        for name,occurrences in by_name.items():
+            first=next(iter(occurrences.values()))
+            line,x,y=first[0]
+            if (unsafe or name.casefold() in invalid or len(occurrences)!=len(files)
+                    or any(len(v)!=len(first) for v in occurrences.values())):
+                blocked[name]='Nem bontható biztonságosan minden fájlban.'
+                problems.append(f'{name} – {blocked[name]}')
+                continue
+            if last_override:
+                # A split changes the indices of every subsequent characteristic.
+                source=inspections[files[0]].original.decode('utf-8-sig')
+                index=sum(bool(v.strip()) for v in source.splitlines()[1:line])
+                if index<=last_override:
+                    blocked[name]='A bontás sorszámhoz kötött tűrést érintene. Ellenőrizd az index_overrides beállítást.'
+                    problems.append(f'{name} – {blocked[name]}')
+                    continue
+            options.append((name,x,y,len(first)*len(files)))
+        allowed={row[0] for row in options}
+        selected=set()
+        label=str(job.paths[0].parent if job.source==2 else job.paths[0])
+        if folder!=root:
+            label+=f'  /  {folder.relative_to(root)}'
+        if not checking and (options or problems):
+            reply=ask('chroma',(label,len(files),options,problems))
+            if reply is None:
+                raise Stopped()
+            selected=set(reply)
+            if not selected<=allowed:
+                raise ValueError('A kijelölt jellemző nem bontható minden mérésben.')
+        alerts+=len(problems)
+        for problem in problems:
+            print('Chroma:',problem)
+        for path,result in inspections.items():
+            rel=str(path.relative_to(root))
+            split=0
+            for line,name,value,x,y,action,reason,*specs in result.audit:
+                if action=='SPLIT':
+                    if name in selected:
+                        split+=1
+                    elif name not in allowed:
+                        action,reason='BLOCKED',blocked[name]
+                    else:
+                        action='AVAILABLE' if checking else 'KEPT'
+                elif action=='NORMALIZE':
+                    action,reason='KEPT','Existing axes preserved'
+                audit.append((rel,line,name,value,x,y,action,reason,*specs))
+            if split:
+                revised=checker.inspect_file(path,split_names=selected)
+                if revised.original!=result.original or revised.pairs!=split:
+                    raise ValueError(f'Közben megváltozott a mérés. {rel}')
+                pending[path]=(result.original,revised.proposed)
+            summaries.append((rel,result.records,result.pairs,result.axes,result.unknown,
+                              result.warnings,result.errors,result.records+split,
+                              'CHECK' if checking else 'SPLIT' if split else 'KEPT',0))
+            total+=split
+    output=root
+    if pending:
+        output=root.parent/'chroma_xy'
+        shutil.copytree(root,output)
+        for path,(original,proposed) in pending.items():
+            target=output/path.relative_to(root)
+            if target.read_bytes()!=original:
+                raise ValueError(f'Időközben megváltozott a forrás. {path.name}')
+            checker.replace_file(target,proposed)
+    checker.write_csv(root.parent/'dcl_audit.csv',checker.AUDIT_HEADER,audit)
+    checker.write_csv(root.parent/'dcl_chroma_summary.csv',checker.SUMMARY_HEADER,summaries)
+    found=sum(row[2] for row in summaries)
+    job.chroma_note=f'Chroma: {found} pár, {total} bontás, {alerts} jelzés.'
+    print(job.chroma_note)
+    return output
+
+
+def chroma_dialog(root,data):
+    label,count,options,problems=data
+    win=modal(root,'Chroma  /  X és Y szétválasztása',940,610)
+    ttk.Label(win,text=f'{count} DCL  •  {len(options)} bontható jellemző  •  {len(problems)} jelzés',
+              style='Head.TLabel').pack(anchor='w',padx=14,pady=8)
+    ttk.Label(win,text=label,wraplength=730).pack(anchor='w',padx=14)
+    ttk.Label(win,text='Jelölj ki egy vagy több sort Ctrl vagy Shift segítségével. A választás az összes mérésre érvényes.\n'
+              'Az azonos nevű sorok együtt változnak. Az eredeti fájlok megmaradnak.',wraplength=740).pack(anchor='w',padx=14,pady=6)
+    bar=ttk.Frame(win)
+    bar.pack(side='bottom',fill='x',padx=8,pady=8)
+    answer=None
+    def finish(names):
+        nonlocal answer
+        answer=names
+        win.destroy()
+    btn(bar,'Mégse',win.destroy)
+    btn(bar,'Maradjon egyben',lambda:finish([]))
+    if problems:
+        box=ScrolledText(win,height=5,wrap='word',font=('Consolas',9))
+        box.pack(side='bottom',fill='x',padx=12)
+        box.insert('end','\n'.join(problems))
+        box.configure(state='disabled')
+    if options:
+        view=table(win,[('Jellemző',330),('Első X',115),('Első Y',115),('Párok száma',105)])
+        for i,row in enumerate(options):
+            view.insert('','end',iid=str(i),values=row,tags=('alt' if i%2 else '',))
+        def apply_selected():
+            names=[options[int(i)][0] for i in view.selection()]
+            if names:
+                finish(names)
+            else:
+                messagebox.showinfo('Chroma','Előbb jelölj ki legalább egy sort.',parent=win)
+        btn(bar,'Mind kijelölése',lambda:view.selection_set(*view.get_children()))
+        btn(bar,'Kijelöltek bontása',apply_selected,True,'right')
+    else:
+        ttk.Label(win,text='Nincs biztonságosan bontható pár. Nézd meg a jelzéseket.',wraplength=690).pack(pady=12)
+    root.wait_window(win)
+    return answer
+
+
 def build_reports(j,root,ask):
     import cpkmain
     import rrmain
@@ -549,6 +710,8 @@ def build_reports(j,root,ask):
     fields=header_fields(j.rr)
     headers={}
     mark=getattr(j,'synthetic_mark','')
+    if not mark and getattr(j,'chroma',False):
+        root=chroma_review(j,root,ask)
     # Match the CLI's root-first, case-insensitive directory order for the prompt caption.
     folders=[]
     if not j.rr and not mark and getattr(j,'prompt_headers',False):
@@ -727,10 +890,12 @@ def run_jobs(j, notify, ask):
                         study=SimpleNamespace(**{**vars(j),'source':kind,'paths':items})
                         for result in generate(study,items,dest,prompt):
                             notice='Hiányos vizsgálat is engedélyezve. ' if getattr(j,'incomplete',False) else ''
-                            notify('result',(result,f'{label} • {notice}Excelben számoltasd újra.'))
+                            note=getattr(study,'chroma_note','')
+                            notify('result',(result,f'{label} • {notice}{note} Excelben számoltasd újra.'))
                         if getattr(j,'check_only',False):
                             log.flush()
-                            notify('result',(dest/'naplo.txt',f'{label} • Ellenőrizve. A figyelmeztetéseket nézd meg a naplóban.'))
+                            note=getattr(study,'chroma_note','')
+                            notify('result',(dest/'naplo.txt',f'{label} • {note} Ellenőrizve. A figyelmeztetéseket nézd meg a naplóban.'))
                 except Stopped:
                     raise
                 except (Exception,SystemExit) as exc:
@@ -1172,6 +1337,10 @@ Azonos alsó és felső határnál a Normál megtartja a mérést. A Régi – e
 
 Auditnál a Fájllista megmutatja, mi kerül sorra. Cpk-nál megadhatod a mérési lap pontos nevét. A Cpk-cél soronként az eltérőkhöz egyenként kér minimumot. Ha üresen hagyod az alapcélt, a határhoz 0,02-t adunk. Amikor már egy konkrét sorról kérdez, töröld ki a számot és nyomj Entert, ha kihagynád. Ha a próba több mint 0,03-mal a minimum fölé megy, még mentés előtt eldöntheted, megtartod-e.
 
+Egy sorban van a két színkoordináta? A Mért adatok alatt hagyd bent a Chroma pipát. Például a 4D1_CIEX sorban 0.3494_0.3645 áll. Jelöld ki és kattints a Kijelöltek bontása gombra. A 4D1_CIEX_X értéke 0.3494 lesz, a 4D1_CIEX_Y pedig 0.3645. A Mind kijelölése után is külön rá kell kattintani a bontásra.
+
+Ha egyben kell, válaszd a Maradjon egyben gombot. Az eredeti DCL-hez nem nyúlunk. A bontott másolatok a chroma_xy mappába mennek. A Csak a bemenet ellenőrzése alatt a dcl_audit.csv-ben látod, mi bontható. Ilyenkor minden egyben marad.
+
 3. Minden PASS, a Cpk meg 0,67. Ezt így hogy?
 
 Van egy 5,2 ohmos, ±1%-os ellenállásod. Az 1% itt 0,052 ohm, vagyis 5,148 és 5,252 között vagy jó. Ha az átlagod 5,24, felfelé maradt 0,012 ohmod. A szórás legyen 0,006. Oszd el a maradékot a szórás háromszorosával, és bumm, megvan a 0,67.
@@ -1408,6 +1577,7 @@ class Desktop:
         self.audit_sheet=tk.StringVar()
         self.default_target=tk.StringVar()
         self.gravir=tk.BooleanVar()
+        self.chroma=tk.BooleanVar(value=True)
         self.template={True:tk.StringVar(),False:tk.StringVar()}
         self.policy=tk.StringVar()
         self.time=tk.StringVar(value=next(iter(TIMES)))
@@ -1603,6 +1773,9 @@ class Desktop:
             self.field('Wide lap neve',self.sheet)
             if rr:
                 self.field('Idősorrend',self.time,list(TIMES))
+            ttk.Checkbutton(self.right,text='Chroma ellenőrzése és X/Y bontás felajánlása',
+                            variable=self.chroma).pack(anchor='w',pady=3)
+            self.tip(self.right,'Ha van koordinátapár, indításkor kiválaszthatod, melyiket bontsuk két sorra.')
             ttk.Checkbutton(self.right,text='GRAVIR azonosítók külön kezelése',variable=self.gravir).pack(anchor='w',pady=3)
             self.tip(self.right,'Üres JSON-mezőnél a forrás, majd a program mappájának közös beállítása érvényes.')
 
@@ -1714,6 +1887,7 @@ class Desktop:
         return SimpleNamespace(**fields,paths=paths,source_types=kinds,rr=rr,audit=audit,prompt_headers=not audit,
               source=SOURCES.index(self.source.get()),mode=(MODES+[INDIVIDUAL]).index(self.mode.get()),
               template=self.template[rr].get().strip(),time=TIMES[self.time.get()],
+              chroma=not audit and not simulation and self.chroma.get(),
               gravir=self.gravir.get(),strict=LIMIT_MODES[self.limits_mode.get()]=='strict',
               accept=LIMIT_MODES[self.limits_mode.get()]=='accept',mismatch=MISMATCH[self.mismatch.get()],
               incomplete=rr and not audit and not simulation and self.incomplete.get(),
@@ -1811,7 +1985,9 @@ class Desktop:
                     return
                 else:
                     try:
-                        if kind=='grid':
+                        if kind=='chroma':
+                            reply=chroma_dialog(self.root,x)
+                        elif kind=='grid':
                             reply=grid_dialog(self.root,x)
                         elif kind=='overshoot':
                             filename,name,row,target,achieved=x

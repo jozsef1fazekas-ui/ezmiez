@@ -79,7 +79,8 @@ class Inspection:
         self.errors += action == "ERROR"
 
 
-def inspect_file(path):
+def inspect_file(path, *, split_names=None):
+    """CLI default processes all axes. A set selects exact names and preserves existing axes."""
     raw = path.read_bytes()
     result = Inspection(raw)
     bom = BOM if raw.startswith(BOM) else b""
@@ -143,7 +144,7 @@ def inspect_file(path):
             if not all(missing_spec(v, nominal=j==0) for j,v in enumerate(specs)):
                 result.note(line_no, name, measured, "WARNING",
                             "Existing axis specifications preserved unchanged", specs=specs)
-            elif any(v != "-" for v in specs):
+            elif split_names is None and any(v != "-" for v in specs):
                 # Same established placeholder convention as for an unsplit
                 # pair. Avoid NOM_NOM + -1/-1 becoming a false zero-width spec.
                 line=lines[line_no-1]
@@ -175,6 +176,12 @@ def inspect_file(path):
             result.note(line_no, name, measured, "ERROR", reason, specs=specs)
             continue
         x, y = m.groups()
+        if split_names is not None and name not in split_names:
+            result.note(line_no, name, measured, "KEPT", "Not selected", x, y, specs)
+            warning = range_warning(x, y)
+            if warning:
+                result.note(line_no, name, measured, "WARNING", warning, x, y, specs)
+            continue
         result.pairs += 1
         result.note(line_no, name, measured, "SPLIT",
                     "No specifications (optical placeholders normalized to '-')", x, y, specs)

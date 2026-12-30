@@ -163,6 +163,18 @@ Az egy mappából külön kijelölt .dcl-eket együtt dolgozza fel, akkor is, ha
 
 Száz R&R-fájlnál a [10 × 10-es táblán](README_RANDR.md) cserélhetsz két fájlt, két darabot vagy két teljes kört. A program csak jóváhagyás után használja a kiosztást.
 
+### Mi az a két szám az egyik LED-nél?
+
+A mintában a `4D1_CIEX` mellett ez áll egyben, `0.3494_0.3645`. Az első szám az X, a második az Y. Ha külön szeretnéd látni őket a riportban, a **Mért adatok** alatt hagyd bent a **Chroma ellenőrzése és X/Y bontás felajánlása** pipát. Cpk-nál és R&R-nél is működik. Az Excel-exportból előbb elkészülnek a DCL-ek. R&R-nél előbb hagyd jóvá a körök sorrendjét.
+
+1. Indítsd el a riportkészítést. Az ablakban az első X és Y értéket látod mintának. A darabszám megmutatja, hány párra lesz érvényes a döntésed.
+2. Jelöld ki a kívánt sorokat. Ctrl-lal többet is választhatsz. Ha mindegyik kell, **Mind kijelölése**, majd **Kijelöltek bontása**. Az azonos nevű sorok az egész vizsgálatban együtt változnak.
+3. A példában a `4D1_CIEX_X` értéke 0.3494, a `4D1_CIEX_Y` értéke 0.3645 lesz. A **Maradjon egyben** gombbal minden pár az eredeti alakjában megy tovább. A **Mégse** leállítja a futást.
+
+A program a `CIEX`, `CHROMACITY` és `CHROMATICITY` nevű, illetve ilyen végződésű optikai sorokat ismeri fel. Ha a párhoz már megadtak névlegest vagy tűrést, azt a sort kihagyja a bontásból. Ugyanez történik, ha a bontás után egy sorszámhoz kötött tűrés másik jellemzőre kerülne. Ha egyetlen fájlban hibás a pár, a többi fájlban is egyben marad az adott jellemző. A szokatlan színkoordinátákat jelzi, a számokat meghagyja.
+
+A bontott másolatok és a belőlük készített riport a futás sorszámozott mappáján belül a `chroma_xy` könyvtárba kerülnek. Az eredeti méréseket ott találod, ahonnan betallóztad őket. A `dcl_audit.csv` soronként mutatja a döntést, a `dcl_chroma_summary.csv` fájlonként összesít. A **Csak a bemenet ellenőrzése** ezeket elkészíti, de semmit sem bont szét. A kész Excel auditja és a CSV-próba ettől független.
+
 **További beállítások** alatt ezeket találod.
 
 - **Csak a bemenet ellenőrzése** – Cpk és R&R esetén is működik sablon és fejléc nélkül. A célmappában nyisd meg a naplót. A program másolatokon dolgozik, és az ellenőrző CSV-ket is elmenti. Ha megtartanád a jóváhagyott sorrendet, a riporthoz a kapott `rr_rounds` mappát add hozzá **Csoportosított DCL**-ként.
