@@ -6,6 +6,16 @@ Ha csak azt akarod tudni, mi változott a GitHubon lévő programhoz képest, a 
 
 ## P0 – éles használat előtt
 
+### Azt húztam át, amit kellett?
+
+- [x] A próbában egy panel A1 és A2 mérését felcseréltük. A mentett R&R-riportban mind a száz érték a jóváhagyott fájlból került a helyére. A másolatokat az eredeti fájlokkal is összevetettük.
+- [x] Kipróbáltuk a sor- és oszlopcserét, a visszavonást, az alaphelyzetet és a megszakítást. A gombokat és az egérmozgást képernyő nélkül szimuláltuk. A hibás beosztást és a közben módosult forrást a program elutasította.
+- [x] Száz külön kijelölt fájl két mappából egy vizsgálatba került. Kipróbáltuk a 99 fájlos bevitelt és a hiányzó helyet számozott mappákkal is. Az öt forrástípussal hét Cpk- és öt R&R-riport készült.
+- [x] Sablon nélkül lefutott a Cpk és az R&R bemeneti ellenőrzése. Cpk-val kipróbáltuk a szigorú módot, a régi elfogadást, a nyers adat megtartását és a kihagyást. Az egyedi próbánál ellenőriztük a lapnevet, az alapcélt és a cél fölé kerülő próba elfogadását és elvetését.
+- [x] Az ismételt próbánál a magyar és az angol sablonokkal összesen 24 riport készült. A tíz R&R-kiosztásban az ezer fájlmásolat egyezett a hozzá tartozó forrással. A két nyelv egy-egy riportjában a felcserélt mérések helyét is ellenőriztük.
+- [x] Mindkét audit lefutott külön összesítővel és a riport másolatán is. Újra ellenőriztük a másolatokat. A korábbi mérési lapok változatlanok maradtak.
+- [ ] Windows alatt próbáld ki valódi egérrel, kis képernyőn és 150%-os nagyítással. Cserélj két kört, majd egy darabon két fájlt. Nézd meg, jól olvasható-e a teljes fájlnév. A jóváhagyott sorrendet vesd össze a mérési naplóval, majd Excelben számoltasd újra a riportot, mentsd és nyisd meg megint.
+
 ### Mivel kezdjem, ha most ültem le a géphez?
 
 1. Indítsd el a [gui.py](gui.py) fájlt, és nézd meg, hogy **rev1.1** látszik-e a fejlécben. Ha parancsikonnal indítod, ellenőrizd a célját is.

@@ -546,6 +546,7 @@ def main(argv=None):
                         help="Allow changing [GRAVIR] alphanumeric identifiers with raw 0/0 limits; audit and exclude from capability")
     parser.add_argument("--characteristic-mismatch", choices=("ask", "include", "skip"),
                         default="ask", help="Review aligned nominal/limit differences and invalid specifications: ask (default; include, skip or stop), include raw text only, or skip the characteristic")
+    parser.add_argument("--check", action="store_true", help="Validate DCLs and write audit CSVs without a template or workbook")
     parser.add_argument("--no-pause", action="store_true")
     parser.add_argument("--quiet", action="store_true", help="Suppress debug messages")
     args = parser.parse_args(argv)
@@ -553,12 +554,13 @@ def main(argv=None):
     root = args.root.resolve()
     if not root.is_dir():
         raise FileNotFoundError(root)
-    try:
-        args.template = select_template(args.template, args.template_dir)
-    except (ValueError, OSError) as exc:
-        parser.error(str(exc))
-    if args.template is None:
-        return
+    if not args.check:
+        try:
+            args.template = select_template(args.template, args.template_dir)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        if args.template is None:
+            return
     # Each directory is an independent Cpk data set (root first, then descendants).
     scan_root = root
     found = 0
@@ -589,7 +591,8 @@ def main(argv=None):
             traceback.print_exc()
     if not found and not failures:
         raise ValueError(f"No DCL files found in {scan_root} or its subfolders")
-    print(f"Folder summary: {completed}/{found} generated successfully.")
+    action = "checked" if args.check else "generated"
+    print(f"Folder summary: {completed}/{found} {action} successfully.")
     if failures:
         raise RuntimeError(f"{len(failures)} folder/scan error(s); see messages above.")
 
@@ -597,21 +600,23 @@ def generate_folder(args, root, scan_root):
     input_folder = root
     merged_file = root / "merged.txt"
     limits_file = root / "limits.txt"
-    base_cpk_file = args.template.resolve()
+    base_cpk_file = None if args.check else args.template.resolve()
+    output_cpk_file = None
     print("=" * 70)
     print("CPK GENERATOR")
     print("=" * 70)
     if not input_folder.exists():
         raise FileNotFoundError(f"Input folder not found:\n{input_folder}")
-    # Every DCL folder is an independent report with its own header.
-    product_designation = prompt_required("Product designation: ")
-    equipment_id = prompt_required("Measurement equipment ID: ")
-    output_filename, sheet_name = report_names(product_designation)
-    output_cpk_file = root / output_filename
-    if (output_cpk_file.resolve() == base_cpk_file or
-            (output_cpk_file.exists() and base_cpk_file.exists()
-             and output_cpk_file.samefile(base_cpk_file))):
-        raise ValueError("Selected template is also the output filename; choose a different product name or template.")
+    if not args.check:
+        # Every DCL folder is an independent report with its own header.
+        product_designation = prompt_required("Product designation: ")
+        equipment_id = prompt_required("Measurement equipment ID: ")
+        output_filename, sheet_name = report_names(product_designation)
+        output_cpk_file = root / output_filename
+        if (output_cpk_file.resolve() == base_cpk_file or
+                (output_cpk_file.exists() and base_cpk_file.exists()
+                 and output_cpk_file.samefile(base_cpk_file))):
+            raise ValueError("Selected template is also the output filename; choose a different product name or template.")
     config_path = args.tolerance_config
     if config_path is None and not (root / "tolerance_config.json").exists():
         scan_config = scan_root / "tolerance_config.json"
@@ -622,7 +627,7 @@ def generate_folder(args, root, scan_root):
             config_path = adjacent
     policy = resolve_policy(root, config_path)
     log(f"FROZEN           = {getattr(sys, 'frozen', False)}")
-    if output_cpk_file.exists():
+    if output_cpk_file is not None and output_cpk_file.exists():
         print(f"NOTICE: an existing {output_cpk_file.name} will be replaced only on successful workbook save. "
               "If this run fails, do not use the older report as current.")
     for name, path in (
@@ -802,6 +807,12 @@ def generate_folder(args, root, scan_root):
         print(f"WARNING: {len(zero_width_rows)} zero-width specifications; "
               "measurements and limits retained, capability indices left blank. "
               "Review cpk_limit_audit.csv.")
+    if len(limits_data) > MAX_CHARACTERISTICS or amount_of_dcl > MAX_SAMPLES:
+        raise ValueError(f"Template supports at most {MAX_CHARACTERISTICS} characteristics "
+                         f"and {MAX_SAMPLES} samples; got {len(limits_data)} and {amount_of_dcl}.")
+    if args.check:
+        print("Input check complete. No workbook generated.")
+        return
     if base_cpk_file == output_cpk_file.resolve():
         raise ValueError("The Cpk template is also the output filename")
     if not base_cpk_file.exists():
@@ -813,10 +824,6 @@ def generate_folder(args, root, scan_root):
     last_row = start_row + len(limits_data) - 1
     last_col_no = 16 + amount_of_dcl
     last_col = get_column_letter(last_col_no)
-    if len(limits_data) > MAX_CHARACTERISTICS or amount_of_dcl > MAX_SAMPLES:
-        wb.close()
-        raise ValueError(f"Template supports at most {MAX_CHARACTERISTICS} characteristics "
-                         f"and {MAX_SAMPLES} samples; got {len(limits_data)} and {amount_of_dcl}.")
     # Explicit fixed capacities are required: sparsely saved templates may not
     # expose the complete preallocated range in openpyxl's max_row/max_column.
     extend_report_capacity(ws)

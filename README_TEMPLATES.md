@@ -57,7 +57,7 @@ python .\rrmain.py --root "C:\Measurements\RR\rr_rounds" --template-dir "D:\Appr
 | `--root PATH` | Mérési gyökérmappa. |
 | `--template PATH` | Közvetlen XLSX útvonal vagy feloldható támogatott fájlnév. |
 | `--template-dir PATH` | Elsődleges sablonkeresési mappa. |
-| `--check` | R&R: ellenőrzés riportgenerálás nélkül. |
+| `--check` | Cpk és R&R bemeneti ellenőrzése sablon és riport nélkül. |
 | `--no-pause` | A futás végén nincs billentyűre várás. Nem szünteti meg az egyéb kérdéseket. |
 
 ## Honnan látom, hogy a jó változatot kaptam?

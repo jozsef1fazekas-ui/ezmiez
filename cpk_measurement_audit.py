@@ -788,18 +788,31 @@ def process_report(args, source, dest):
             name, row, span, original = rec[:4]
             digits = resolution(vals)
             print(f"\n[{i}/{len(jobs)}] {name} | row {row} | {span} | Cpk={original:.6g} | n={len(vals)} | decimals={digits}")
+            choose_target = getattr(args, "choose_target", None)
+            retry = False
             while True:
-                target = ask_target("Minimum Cpk target", default_target, 0, float("inf"),
-                                    lambda x: "Cpk target is below 1.33." if x < 1.33 else
-                                    f"Target is below the audit limit {threshold:g}." if x < threshold else "")
+                if choose_target:
+                    target = choose_target(name, row, original, default_target, threshold, retry)
+                    if target is not None and (not math.isfinite(target) or target <= 0):
+                        raise ValueError("Invalid minimum Cpk target.")
+                else:
+                    target = ask_target("Minimum Cpk target", default_target, 0, float("inf"),
+                                        lambda x: "Cpk target is below 1.33." if x < 1.33 else
+                                        f"Target is below the audit limit {threshold:g}." if x < threshold else "")
                 if target is None:
                     rec[6] = "SKIPPED"
                     break
                 result = sample(vals, lo, hi, digits, target, rng, chart_target)
                 if result is None:
+                    retry = True
                     print("No validated sample at this precision. Choose another target or skip.")
                     continue
                 achieved, generated = result
+                if achieved > target + 0.03 and callable(getattr(args, "confirm_overshoot", None)):
+                    if args.confirm_overshoot(name, row, target, achieved) is not True:
+                        rec[6] = "SKIPPED"
+                        rec[7] += "; simulation above preferred target band declined"
+                        break
                 # The audit trace is the ONLY destination of synthetic values.
                 for c, old, value in zip(indices, vals, generated):
                     lineage.append([ws.title, f"{get_column_letter(c)}{row}", old, value,
@@ -813,10 +826,13 @@ def process_report(args, source, dest):
                 break
         if not records:
             raise ValueError("No characteristics found.")
-        if args.batch or getattr(args, "audit_only", False):
+        if args.batch or getattr(args, "audit_only", False) or getattr(args, "choose_target", None):
             headers = HEADERS.copy()
-            headers[4] = "Random aim"
-            if not args.batch:
+            if args.batch:
+                headers[4] = "Random aim"
+            if getattr(args, "choose_target", None):
+                label = "Individual synthetic Cpk minimum targets."
+            elif not args.batch:
                 label = "Audit only. No simulated measurements."
             elif getattr(args, "choose_ranges", None):
                 label = "Synthetic Cpk intervals in Notes."

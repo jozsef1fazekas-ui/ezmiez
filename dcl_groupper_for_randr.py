@@ -79,7 +79,7 @@ def chronological_order(files, time_key=creation_time):
 
 def header_fields(path):
     with path.open("rb") as stream:
-        return stream.readline(16384).split(b",")
+        return stream.readline(16384).rstrip(b"\r\n").split(b",")
 
 
 def measurement_time(path):

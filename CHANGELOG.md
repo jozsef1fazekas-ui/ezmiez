@@ -2,6 +2,21 @@
 
 **Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md) · [Mi van még hátra?](TODO.md)
 
+## 2026. december 30. – Száz fájl, két kör fordítva
+
+R&R-nél indításkor megjelenik a tíz darab és a tíz kör. Ha csak a negyedik panel két mérése cserélődött fel, az egyik fájlt húzd a másikra. Ha az egész kör, a fejlécet fogd meg. A jóváhagyott sorrendet az `rr_grouping_manifest.csv` őrzi. [Így nézheted meg, hova került egy mérés.](README_RANDR.md)
+
+- A hétmezős DCL-fejléc végén a sortörés miatt kimaradhatott az időpont és a gyári szám ellenőrzése. Ezt javítottuk.
+- A **További beállítások** alatt választhatsz, mi legyen az eltérő előírásokkal és az azonos határokkal. Megadhatod a Tracey várt darabszámát és kérhetsz hiányos R&R-előnézetet. A Cpk is tud bemenetet ellenőrizni Excel nélkül, parancssorból a `--check` kapcsolóval.
+- Audit előtt megnézheted a fájllistát. Cpk-nál megadhatod a mérési lap nevét és soronként kérhetsz próbát közös alapcéllal. A minimumot több mint 0,03-mal meghaladó próba mentés előtt visszakérdez.
+- A [101](gui.py) és a [kézikönyv](MANUAL.md) is leírja, mit jegyez meg a program a következő indításra.
+
+A rev1.1 első kiadásához képest a `gui.py`, a `cpkmain.py`, a `cpk_measurement_audit.py` és a `dcl_groupper_for_randr.py` változott. A sablonok, a képletek és a közös tűrésszámítás maradtak. A korábbi összehasonlítás alább az első kiadásról szól.
+
+### Mit néztünk meg még egyszer?
+
+Az öt forrástípussal magyar és angol sablonból is hét Cpk- és öt R&R-riport készült. Mind a 24 fájlban egyeztek a feltételes formázási szabályok a sablonnal. A két, külön kijelölt DCL-ekből készült R&R-riportban mind a száz mérés a jóváhagyott helyére került. Az egérmozdulatokat szimuláltuk. A Windows és az Excel próbája még hátravan.
+
 ## Ugyanazt tudja a GitHubon lévő program?
 
 A [2026. december 29-én ellenőrzött main](https://github.com/jozsef1fazekas-ui/ezmiez/tree/5b8fe7a52aba87085ce663c350d16c13d20f5172) és a rev1.1 között akkor látod legjobban a különbséget, ha egymás után hozzáadsz egy Tracey meg egy Wide Excelt.

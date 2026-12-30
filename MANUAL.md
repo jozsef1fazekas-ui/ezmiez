@@ -40,6 +40,10 @@ Pythonból legalább 3.10 kell, Tkinterrel. Indítsd el a [gui.py](gui.py) fájl
 3. Ha a méréseket szeretnéd átnézni, hagyd a **Csak ellenőrzés** beállítást. A Cpk minimumát üresen hagyhatod. Ilyenkor a program az egyes fájlok saját célját használja. Az R&R alapból 10%-tól jelez.
 4. A **Mentés ide** mezőben válassz mappát, aztán kattints a **Cpk-audit indítása** vagy az **R&R-audit indítása** gombra. Minden futás külön könyvtárat, minden bemenet külön sorszámozott almappát kap. Két azonos nevű fájl is elfér így.
 
+A **További beállítások → Fájllista** megmutatja a teljes útvonalakat. Így még indítás előtt kiderül, ha a tegnapi mappából választottál. Cpk-nál a **Mérési lap** mezőbe bemásolhatod a fül pontos nevét. Ha riportonként más a név, hagyd üresen.
+
+A **Cpk-cél soronként** az audithatár alatti sorokhoz külön minimumot kér. Üres alapcélnál a program 0,02-t ad a határhoz. Ha már a konkrét jellemzőnél jársz, üres mezővel és Enterrel kihagyhatod. A minimum fölé is mehet a próba. Ha több mint 0,03 az eltérés fölfelé, a program rákérdez, megtartod-e. Ha felső határ is kell, válassz tartományos próbát.
+
 ### Mit írjak az indítás után megjelenő ablakba?
 
 Mondjuk az előírás szerint az NDC minimum 5. Beírod az 5-öt, **Indítás**. Ha eddig 2 volt, most is 2 lesz, csak külön szól érte a program. Nem kell a többi rubrikába is beírni valamit, ha már egyszer ott van. Amit üresen hagysz, arra a megszokott ellenőrzés marad.
@@ -147,7 +151,7 @@ A PASS szövegből, koordinátapárból vagy nulla szélességű tűrésből nem
 
 Fent **RIPORT KÉSZÍTÉSE**, mellette **Cpk** vagy **R&R**, alatta **Mért adatok**. Balra van öt pluszjeles gomb. Ha van egy Wide Exceled meg egy mappányi .dcl-ed, add hozzá először az egyiket, aztán a másikat. Mind a kettő ott marad a listán. A Cpk-nak és az R&R-nek saját listája van, oda-vissza kattinthatsz közöttük.
 
-Az egy mappából külön kijelölt .dcl-eket együtt dolgozza fel, akkor is, ha kétszer tallóztál. Másik mappa, másik futás. Ha két vizsgálat .dcl-jei össze vannak ömlesztve egy helyen, előbb válaszd szét őket. A mappát meg a benne lévő fájlokat ne add hozzá egyszerre, mert kétszer fogod feldolgozni ugyanazt.
+Az egy mappából külön kijelölt .dcl-eket együtt dolgozza fel, akkor is, ha kétszer tallóztál. Másik mappa, másik futás. Egy kivétel van. Ha R&R-hez pont száz fájlt jelöltél ki a **DCL-fájlok** gombbal, azok több mappából is egy táblára kerülnek. Ha két vizsgálat .dcl-jei össze vannak ömlesztve egy helyen, előbb válaszd szét őket. A mappát meg a benne lévő fájlokat ne add hozzá egyszerre, mert kétszer fogod feldolgozni ugyanazt.
 
 | Mi van nálad? | Mit adj hozzá? |
 | --- | --- |
@@ -156,6 +160,18 @@ Az egy mappából külön kijelölt .dcl-eket együtt dolgozza fel, akkor is, ha
 | DCL-fájlok | Egy vizsgálat fájljait egy mappából. |
 | DCL-mappa | Azt a könyvtárat, ahol közvetlenül a DCL-ek vannak. |
 | Csoportosított DCL | R&R-nél a tíz kör közös mappáját. Cpk-nál az egymástól független gyártási minták mappáit tartalmazó könyvtárat. |
+
+Száz R&R-fájlnál a [10 × 10-es táblán](README_RANDR.md) cserélhetsz két fájlt, két darabot vagy két teljes kört. A program csak jóváhagyás után használja a kiosztást.
+
+**További beállítások** alatt ezeket találod.
+
+- **Csak a bemenet ellenőrzése** – Cpk és R&R esetén is működik sablon és fejléc nélkül. A célmappában nyisd meg a naplót. A program másolatokon dolgozik, és az ellenőrző CSV-ket is elmenti. Ha megtartanád a jóváhagyott sorrendet, a riporthoz a kapott `rr_rounds` mappát add hozzá **Csoportosított DCL**-ként.
+- **Határok** – egyező alsó és felső határnál a Normál megtartja az adatot. A Régi – elfogadás ugyanígy működik. Szigorú módban a program megáll.
+- **Eltérésnél** – ha az előírás változik, kérdezzen rá, csak a nyers adatot tartsa meg vagy hagyja ki a jellemzőt. Az utóbbi kettőt indításkor az egész listára hagyod jóvá.
+- **Tracey cél (db)** – ennyi fájlra számítasz laponként. Ha 50-et vártál és 48 jött, a program szól. A maradék kettőt nem találja ki.
+- **Hiányos R&R** – ha tudod, melyik hely maradt üresen, előnézetet kérhetsz. Hiányos alapmérésből ne adj ki eredményt.
+
+A program megjegyzi a határok és az eltérések kezelését, az időforrást, a Tracey darabszámát, a Cpk-lap nevét és az alapcélt. Windows alatt ezeket a `%APPDATA%\cpk_rr\gui.json` fájlban találod. A hiányos R&R-t újraindítás után külön engedélyezd.
 
 Tallózd be a megfelelő magyar vagy angol Excel-sablont. A közös tűrésbeállítást csak akkor válaszd ki külön, ha másik jóváhagyott JSON-t használsz. A célmappa legyen a bemeneti mappán kívül.
 
@@ -301,7 +317,7 @@ A `[GRAVIR]` sorban gyakran maga a felirat változik darabonként. Ha ellenőriz
 | `--ignore-gravir-identifier` | Felismert GRAVIR-azonosító nyers megtartása. |
 | `--accept-inferred` | Korábbi futtatásokkal kompatibilis kapcsoló. |
 | `--strict-limits` | Leállítás felülvizsgálandó specifikációnál. |
-| `--check` | Csak R&R: bemeneti ellenőrzés riport nélkül. |
+| `--check` | Cpk és R&R bemeneti ellenőrzése riport nélkül. |
 | `--allow-incomplete` | Csak R&R: hiányzó mérési helyek engedése. |
 | `--quiet` | Hibakeresési üzenetek csökkentése. |
 | `--no-pause` | Nincs külön várakozás kilépéskor. Az interaktív kérdések megmaradnak. |

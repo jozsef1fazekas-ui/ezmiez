@@ -14,6 +14,16 @@ Most add oda a kollégádnak is. Nálad háromszor ugyanannyi, nála háromszor 
 
 Riportkészítéskor a fejlécbe a termék neve, a termékazonosító és a mérőeszköz neve kell. Ha beírod, hogy `0000123`, a két összesítőn is a nullákkal együtt keresd.
 
+## Megvan a száz .dcl, de kettőt felcseréltek. Kezdhetem elölről?
+
+A **DCL-fájlok** gombbal jelöld ki az egy vizsgálathoz tartozó száz fájlt. Több mappából is összeszedheted őket. Indításkor kapsz egy táblát. Balra a tíz darab, fent az A1, A2, A3, B1, B2, B3, C1, C2, C3 és az EXTRA. Mutass rá egy mezőre, alul látod a fájl nevét és a helyét.
+
+Mondjuk a negyedik panelnél B1 és B2 fordítva van. Fogd meg az egyik fájlt, húzd rá a másikra, engedd el. Helyet cserélnek. Mind a tíz panelnél fordítva van? Akkor fent a **B1** feliratot húzd a **B2**-re. Balra a sorszámokkal két teljes sort cserélhetsz. **Visszavonás** vagy Ctrl+Z egy lépést megy vissza. **Alaphelyzet** visszarakja a kezdő sorrendet.
+
+A program az azonosító és az idő alapján ajánl sorrendet. A számozott mappákat a meglévő kiosztással nyitja meg. Ha nincs megbízható idő vagy gyári szám, a mérési napló alapján oszd be a fájlokat. A mérőt az időbélyegből nem lehet kitalálni. Két ismert gyári szám nem kerülhet egy sorba, és ugyanaz a gyári szám sem szerepelhet két sorban.
+
+Ellenőrizd a sorrendet, pipáld be az igazolást, aztán **Kiosztás jóváhagyása**. Az eredeti fájlok a helyükön maradnak. Az `rr_rounds/rr_grouping_manifest.csv` megmutatja, melyik fájlból lett például az `5/04.dcl`. Ez B második köre, a negyedik panel. Az Excel sorát az `rr_sources.csv`-ben találod.
+
 ## Tíz darabom van. Hogy lesz ebből száz fájl?
 
 A megméri mind a tízet, aztán még kétszer végigmegy rajtuk. B és C ugyanígy. Három ember × három kör × tíz darab = 90 mérés. A mi bázisunkban van még egy tízes kör, az **EXTRA**. Így jön ki a száz.
