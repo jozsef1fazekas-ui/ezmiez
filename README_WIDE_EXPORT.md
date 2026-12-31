@@ -6,13 +6,13 @@ Nyisd meg az exportot. A Q oszloptól `Voltage_MIN`, `Voltage`, `Voltage_MAX`, a
 
 | Mit látsz? | Mit válassz? |
 | --- | --- |
-| Egy sor egy teljes mérés, jobbra sorakoznak a MIN, érték, MAX hármasok | **Mért adatok → + Wide Excel (HVCH)** |
-| Egy panelnél lefelé kell görgetni a méréseket, a fejlécben SORSZAM, MI, MENNYI szerepel | **Mért adatok → + Tracey Excel** |
+| Egy sor egy teljes mérés, jobbra sorakoznak a MIN, érték, MAX hármasok | **Mért adatok → + Excel • automatikus felismerés** |
+| Egy panelnél lefelé kell görgetni a méréseket, a fejlécben SORSZAM, MI, MENNYI szerepel | **Mért adatok → + Excel • automatikus felismerés** |
 | Pontosvesszős CSV, a fejlécben ID1, ID2, Measure, Value és a két határ | **CSV-próba → + CSV hozzáadása**. Ez szimuláció. |
 
 ## Összekeveri, ha mind a kettőt betallózom?
 
-A **RIPORT KÉSZÍTÉSE** alatt válaszd ki a Cpk-t vagy az R&R-t. Ha hozzáadsz egy Tracey meg egy Wide Excelt, mindkettőt látod, és külön dolgozza fel őket. A **Wide lap neve** mező a Wide fájlokra vonatkozik. Ha két exportban más a használni kívánt lap neve, külön indítsd őket.
+A **RIPORT KÉSZÍTÉSE** alatt válaszd ki a Cpk-t vagy az R&R-t. Ha hozzáadsz egy Tracey meg egy Wide Excelt, mindkettőt látod, és külön dolgozza fel őket. A **Wide lap (opció)** mezőt hagyd üresen, ha több lapot szeretnél. Indításkor kijelölheted a szükséges lapokat. Mindegyikből külön riport készül.
 
 A CSV-próbának saját listája van. Ha átkattintottál, és eltűnt az Excel, menj vissza a **Mért adatok** gombra. Ott lesz.
 

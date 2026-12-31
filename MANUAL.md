@@ -149,19 +149,33 @@ A PASS szövegből, koordinátapárból vagy nulla szélességű tűrésből nem
 
 ### Még csak a forrásaim vannak meg
 
-Fent **RIPORT KÉSZÍTÉSE**, mellette **Cpk** vagy **R&R**, alatta **Mért adatok**. Balra van öt pluszjeles gomb. Ha van egy Wide Exceled meg egy mappányi .dcl-ed, add hozzá először az egyiket, aztán a másikat. Mind a kettő ott marad a listán. A Cpk-nak és az R&R-nek saját listája van, oda-vissza kattinthatsz közöttük.
+Fent **RIPORT KÉSZÍTÉSE**, mellette **Cpk** vagy **R&R**, alatta **Mért adatok**. Az Excelhez balra egy közös gomb van, a DCL-ekhez három. Ha van egy Wide Exceled meg egy mappányi .dcl-ed, add hozzá először az egyiket, aztán a másikat. Mind a kettő ott marad a listán. A Cpk-nak és az R&R-nek saját listája van, oda-vissza kattinthatsz közöttük.
 
 Az egy mappából külön kijelölt .dcl-eket együtt dolgozza fel, akkor is, ha kétszer tallóztál. Másik mappa, másik futás. Egy kivétel van. Ha R&R-hez pont száz fájlt jelöltél ki a **DCL-fájlok** gombbal, azok több mappából is egy táblára kerülnek. Ha két vizsgálat .dcl-jei össze vannak ömlesztve egy helyen, előbb válaszd szét őket. A mappát meg a benne lévő fájlokat ne add hozzá egyszerre, mert kétszer fogod feldolgozni ugyanazt.
 
 | Mi van nálad? | Mit adj hozzá? |
 | --- | --- |
-| Tracey Excel | A függőleges exportot. Cpk-nál minden munkalap külön vizsgálat. R&R-hez egyetlen sorozatot használj. |
-| Wide Excel (HVCH) | Az exportot. Ha több munkalap van, írd be a lap nevét is. |
+| Tracey Excel | Az Excel gombbal add hozzá. A program felismeri a függőleges exportot. |
+| Wide Excel (HVCH) | Ugyanazt az Excel gombot használd. A lap nevét csak akkor írd be, ha egyetlen Wide lapot szeretnél. |
 | DCL-fájlok | Egy vizsgálat fájljait egy mappából. |
 | DCL-mappa | Azt a könyvtárat, ahol közvetlenül a DCL-ek vannak. |
 | Csoportosított DCL | R&R-nél a tíz kör közös mappáját. Cpk-nál az egymástól független gyártási minták mappáit tartalmazó könyvtárat. |
 
 Száz R&R-fájlnál a [10 × 10-es táblán](README_RANDR.md) cserélhetsz két fájlt, két darabot vagy két teljes kört. A program csak jóváhagyás után használja a kiosztást.
+
+### Tíz munkalapot kaptam. Tízszer kell betallózni?
+
+Egyszer elég. Kattints az **Excel • automatikus felismerés** gombra. A program laponként nézi meg a fejlécet. Ha a jellemzők egymás alatt vannak a MI oszlopban, a Tracey olvasót használja. Ha a mérések jobbra sorakoznak a hozzájuk tartozó MIN és MAX oszlopokkal, a Wide olvasót. Egy munkafüzetben akár mindkettő lehet.
+
+Indítás után nézd át a listát. A feldolgozható lapok már ki vannak jelölve. Ctrl-lal vedd ki, ami nem kell. A piros sor mellett látod, miért marad ki. Az üres, rejtett és ismeretlen lapokat a program nem dolgozza fel. Minden kiválasztott, jóváhagyott lap saját mappát és riportot kap.
+
+- **Mérés vagy darab?** Az egyik lapon ötven mérés van, de csak huszonkilenc gyári szám. Cpk-nál válaszd ki, hogy minden darabról az első vagy az utolsó mérést használod. A döntést a mérési terv alapján hozd meg. Ha nem tudod, melyik kell, hagyd ki a lapot.
+- **Kevés a darab?** Az ablak rákérdez, ha a beállított darabszámnál kevesebb van, vagy harminc alatt maradtál. A harminc egy figyelmeztetési határ. Hogy az adott vizsgálathoz mennyi kell, azt az előírásból nézd meg. Egyetlen gyári számmal nem indul a Cpk.
+- **Ugyanaz a tíz darab ment körbe?** Kilenc vagy tíz ismétlésnél ellenőrizd az R&R módot. Ha minden gyári szám egyszer fordul elő, a teljes R&R-hez hiányoznak az ismétlések. Válts vissza a megfelelő módra és ott add hozzá a forrást.
+- **Más a név?** A 7D és a 8D két külön jellemző lehet. Ha igazoltan külön sorra valók, válaszd a külön sorokat. Ahol az adott mérés hiányzik, üres marad a helye. Ha más a tesztprogram, válassz egyetlen változatot vagy hagyd ki a lapot.
+- **Más a tűrés?** A **Mindig kérdezzen** beállításnál látod az előfordulások számát és a kiszámolt határokat. Csak akkor válassz közös határt, ha mindegyik darabra ugyanaz az igazolt előírás érvényes. Ha a névleges érték is eltér, a program nem ajánl közös tűrést. A nyers adatok megmaradhatnak számítás nélkül.
+
+A **Csak a bemenet ellenőrzése** alatt a `sheets.csv` mutatja meg, hány sorozatot talált a program. A laponkénti `serial_counts.csv` a gyári számokat, a `differences.csv` a jellemzők és előírások eltéréseit tartalmazza. A `decisions.csv` a felhasznált fájlokat és a döntéseket sorolja fel. Az `original` mappában ott az összes beolvasott mérés. A `selected` mappában a riporthoz kiválasztott másolatok vannak. Az eredeti Excelhez nem nyúlunk.
 
 ### Mi az a két szám az egyik LED-nél?
 
@@ -180,10 +194,10 @@ A bontott másolatok és a belőlük készített riport a futás sorszámozott m
 - **Csak a bemenet ellenőrzése** – Cpk és R&R esetén is működik sablon és fejléc nélkül. A célmappában nyisd meg a naplót. A program másolatokon dolgozik, és az ellenőrző CSV-ket is elmenti. Ha megtartanád a jóváhagyott sorrendet, a riporthoz a kapott `rr_rounds` mappát add hozzá **Csoportosított DCL**-ként.
 - **Határok** – egyező alsó és felső határnál a Normál megtartja az adatot. A Régi – elfogadás ugyanígy működik. Szigorú módban a program megáll.
 - **Eltérésnél** – ha az előírás változik, kérdezzen rá, csak a nyers adatot tartsa meg vagy hagyja ki a jellemzőt. Az utóbbi kettőt indításkor az egész listára hagyod jóvá.
-- **Tracey cél (db)** – ennyi fájlra számítasz laponként. Ha 50-et vártál és 48 jött, a program szól. A maradék kettőt nem találja ki.
+- **Várt darab (Cpk)** – ennyi külön darabra számítasz Excel-laponként. Ha 50-et vártál és 48 jött, a program szól. A maradék kettőt nem találja ki.
 - **Hiányos R&R** – ha tudod, melyik hely maradt üresen, előnézetet kérhetsz. Hiányos alapmérésből ne adj ki eredményt.
 
-A program megjegyzi a határok és az eltérések kezelését, az időforrást, a Tracey darabszámát, a Cpk-lap nevét és az alapcélt. Windows alatt ezeket a `%APPDATA%\cpk_rr\gui.json` fájlban találod. A hiányos R&R-t újraindítás után külön engedélyezd.
+A program megjegyzi a határok és az eltérések kezelését, az időforrást, a várt darabszámot, a Cpk-lap nevét és az alapcélt. Windows alatt ezeket a `%APPDATA%\cpk_rr\gui.json` fájlban találod. A hiányos R&R-t újraindítás után külön engedélyezd.
 
 Tallózd be a megfelelő magyar vagy angol Excel-sablont. A közös tűrésbeállítást csak akkor válaszd ki külön, ha másik jóváhagyott JSON-t használsz. A célmappa legyen a bemeneti mappán kívül.
 

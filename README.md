@@ -85,6 +85,7 @@ Ha csak a programot próbálgatod, a két auditban a `--batch` egyszer kér egy 
 
 | Fájl | Feladat |
 | --- | --- |
+| [source_review.py](source_review.py) | A [gui.py](gui.py) mellett legyen. Munkalaponként ellenőrzi a forrást, a darabszámot és a tűréseket. |
 | [dcl_from_traceymain.py](dcl_from_traceymain.py) | Függőleges Tracey export konvertálása. |
 | [dcl_gen_from_wide(hvch_type).py](dcl_gen_from_wide%28hvch_type%29.py) | Wide/HVCH export konvertálása, abszolút MIN/MAX határok. |
 | [batch_mod_dcls.py](batch_mod_dcls.py) | Engedélyezett DCL kísérőadatok karbantartása. |

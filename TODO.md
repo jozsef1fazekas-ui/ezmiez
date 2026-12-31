@@ -6,6 +6,14 @@ Ha csak azt akarod tudni, mi változott a GitHubon lévő programhoz képest, a 
 
 ## P0 – éles használat előtt
 
+### Ötven mérés vagy ötven külön darab?
+
+- [x] A november 24-i export tíz Tracey lapján 495 mérés volt. A próba során gyári számonként az első mérést vettük figyelembe, az eltérő előírású sorokat nyers adatként hagytuk meg. Tíz Cpk-riport készült. A kiválasztott 455 mérés 96 009 értékét és a sablon színezési szabályait ellenőriztük.
+- [x] Ugyanezt az exportot teljes R&R-ként nem engedte át a program. Külön próbában egy Tracey és két Wide lapból három R&R-riport készült. A tízszer mért tíz darabot a Cpk mód visszautasította.
+- [x] Külön próbáltuk az utolsó mérés kiválasztását és az eltérő határok közül egy megadott változat alkalmazását. Az üres lap, hibás képlet, rejtett lap és ütköző állomás is szerepelt a tesztben.
+- [ ] A 4031-es FCT-n ellenőrizd a 7D és a 8D változatot, valamint a D25–D27 szín- és intenzitáselőírásait. A 4032-es és 4033-as ICT-n tisztázd a két állomás adatait, az ismétléseket, a C70||C98 és az L2 határait. A próbában használt döntések nem gyártási jóváhagyások.
+- [ ] Windows alatt próbáld ki az új lapválasztót, majd Excelben számoltasd újra a riportokat, mentsd, és ellenőrizd újra a kiválasztott mintákat.
+
 ### Szétbontotta azt a LED-et, amit kijelöltem?
 
 - [x] A `sample dcl.dcl` hét párjából a Cpk-próbában egyet választottunk ki. A `4D1_CIEX` két értéke külön sorba került, a `4D2_CIEX` egyben maradt. Magyar és angol riportot is ellenőriztünk Cpk-val és R&R-rel. Az R&R-próbában száz mérési helyen néztük meg az X-et és az Y-t.
@@ -137,7 +145,7 @@ Mind a négy R&R-sablonban 55 névből 54 tartalmaz `#REF!` hibát. Ez a régebb
 ### Nálam elindult. És annál, aki használni fogja?
 
 - [x] Egy listára felvettünk egy Tracey és egy Wide Excelt, külön .dcl-eket, egy sima meg egy csoportosított mappát. A magyar bázisokkal hét Cpk- és öt R&R-riport készült. A forrásfájlok megmaradtak. A gombokat képernyő nélkül próbáltuk ki.
-- [ ] Windows alatt nézd meg, hogy mind az öt hozzáadás gomb elfér-e. Válts át az auditra, aztán vissza. Nyisd meg az elkészült riportokat Excelben, számoltasd újra őket, és vesd össze a méréseket a forrással.
+- [ ] Windows alatt nézd meg, hogy az Excel gomb és a három DCL-gomb elfér-e. Válts át az auditra, aztán vissza. Nyisd meg az elkészült riportokat Excelben, számoltasd újra őket, és vesd össze a méréseket a forrással.
 
 - [x] Mindkét indítónál kipróbáltuk a **Kivétel** gombot kijelölés nélkül és több kijelölt sorral is. Az **Ürítés** csak az aktuális listát ürítette ki. A másik lista, a fájlok és a mappák megmaradtak.
 - [x] Az ablakos program háttérfolyamatával mindkét vizsgálatnál végigmentünk az öt bemeneten. A Tracey és Wide Excel, a kijelölt DCL-ek, a DCL-mappa és a csoportosított mappa is adott riportot tesztadatokkal.

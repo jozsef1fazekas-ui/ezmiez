@@ -2,6 +2,12 @@
 
 **Ezmiez rev1.1** · [Főoldal](README.md) · [Kézikönyv](MANUAL.md) · [Mi van még hátra?](TODO.md)
 
+## 2026. december 31. – Ötven mérésből hány darab van?
+
+Az Excelhez egy gomb elég. A [gui.py](gui.py) mellé másold oda az új [source_review.py](source_review.py) fájlt is. A program felismeri a Tracey és Wide lapokat, és megmutatja, hány méréshez hány gyári szám tartozik. A kijelölt lapokat külön dolgozza fel. Ha kevés a darab, megkérdezi, hogy folytatod-e.
+
+A próbában az egyik lapon az első fájl alapján korábban csak 3 mérés maradt volna az 50-ből. Most látszik, melyik 3 tartozik a 7D és melyik 47 a 8D változathoz. A két név külön sorra kerülhet. Eltérő tűrésnél a program megmutatja a változatokat. Az előfordulások számából nem dönti el, melyik a jó.
+
 ## 2026. december 30. – Egy sorban van az X és az Y?
 
 Cpk- és R&R-riport készítésekor most már kiválaszthatod, melyik LED színkoordinátáit szeretnéd külön látni. A **Maradjon egyben** gombbal átugorhatod a bontást. Ha kérsz bontást, a program másolatokon dolgozik. Az ablakhoz a `gui.py` és a `dcl_checker_chromamain.py` fájlt együtt cseréld. A külön indított parancssori program továbbra is az eddigi módon működik.

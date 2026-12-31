@@ -373,9 +373,9 @@ def check_job(j):
         if j.policy and not Path(j.policy).is_file():
             raise ValueError('A kiválasztott tűrésbeállítás nem található.')
         checking=getattr(j,'check_only',False)
-        if 0 in [k for k,_ in input_groups(j)]:
+        if not j.rr and any(k in (0,1) for k,_ in input_groups(j)):
             if not str(getattr(j,'trace_target',50)).isdecimal() or int(getattr(j,'trace_target',50))<1:
-                raise ValueError('A Tracey darabszáma pozitív egész szám legyen.')
+                raise ValueError('A várt darabszám pozitív egész szám legyen.')
         if not checking and not getattr(j,'prompt_headers',False):
             checked_header(j.rr,[j.product,j.product_id,j.tool] if j.rr else [j.product,j.tool])
         if not checking and (not Path(j.template).is_file() or not Path(j.template).name.lower().endswith('.xlsx')):
@@ -444,10 +444,143 @@ def stage_files(files, target):
         shutil.copy2(p,target/p.name)
 
 
+def excel_reports(job,src,dest,ask,notify):
+    import source_review as review
+    rows=review.scan(job,src,dest,Path(__file__).with_name(WIDE))
+    checking=getattr(job,'check_only',False)
+    policy=Path(job.policy) if job.policy else src.parent/'tolerance_config.json'
+    if not job.policy and not policy.exists():
+        policy=HOME/'tolerance_config.json'
+    if not policy.is_file():
+        raise ValueError('Hiányzik a közös tűrésbeállítás.')
+    for row in rows:
+        row['status']='READY' if row['ready'] else 'BLOCKED'
+    review.log_overview(dest,rows)
+    eligible=[i for i,r in enumerate(rows) if r['ready']]
+    if checking:
+        selected=eligible
+    else:
+        selected=ask('sheets',(src.name,job.rr,rows))
+        if selected is None:
+            raise Stopped()
+        if not set(selected)<=set(eligible):
+            raise ValueError('Nem feldolgozható munkalap.')
+    def choose(title,detail,options):
+        reply=ask('source_choice',(title,detail,options))
+        if reply is None:
+            raise Stopped()
+        return reply
+    failures=0
+    for i,row in enumerate(rows):
+        label=f"{row['sheet']}  •  {row['parser']}"
+        if i not in selected:
+            if row['ready']:
+                row['status']='SKIPPED'
+            notify('result',(dest/'sheets.csv',f"{label} • Kihagyva. "+' • '.join(row['issues'])))
+            continue
+        try:
+            files,raw=review.prepare(job,row,policy,choose)
+            sub=SimpleNamespace(**vars(job))
+            sub.paths=files
+            sub.source=2
+            sub.policy=str(policy)
+            sub.caption=f"{src.name}  /  {row['sheet']}"
+            if raw or checking:
+                sub.mismatch='include'
+            row['status']='CHECKED' if checking else 'GENERATED'
+            results=generate(sub,files,row['folder'],ask)
+            for report in results:
+                notify('result',(report,f'{label} • {len(files)} mérés. {getattr(sub,"chroma_note","")} Excelben számoltasd újra.'))
+        except review.SkipSheet:
+            row['status']='REVIEW' if checking else 'SKIPPED'
+            notify('result',(row['folder']/'differences.csv',label+' • A jellemzőlistát ellenőrizd.'))
+        except (Exception,SystemExit) as exc:
+            failures+=1
+            traceback.print_exc()
+            row['status']='ERROR'
+            row['issues'].append(str(exc))
+            notify('error',(dest,f'{label} • {exc}'))
+        finally:
+            review.log_overview(dest,rows)
+    review.log_overview(dest,rows)
+    summary=f"{src.name} • {len(rows)} lap, {sum(r['status']=='GENERATED' for r in rows)} riport. "
+    summary+=f"{sum(r['status'] in ('BLOCKED','SKIPPED','REVIEW','ERROR') for r in rows)} kimaradt."
+    notify('result',(dest/'sheets.csv',summary))
+    return failures+sum(r['status']=='BLOCKED' for r in rows)
+
+
+def sheet_dialog(root,data):
+    name,rr,rows=data
+    win=modal(root,'Munkalapok  /  '+('R&R' if rr else 'Cpk'),1110,630)
+    ttk.Label(win,text=name,style='Head.TLabel',wraplength=790).pack(anchor='w',padx=14,pady=8)
+    ttk.Label(win,text='Minden kijelölt lap külön riportot kap. A darabszám a különböző gyári számokat jelenti.\n'
+              'Ctrl vagy Shift segítségével több lapot is kijelölhetsz. A piros sorok kimaradnak.',wraplength=790).pack(anchor='w',padx=14)
+    bar=ttk.Frame(win)
+    bar.pack(side='bottom',fill='x',padx=10,pady=8)
+    info=tk.StringVar(value='Kattints egy sorra a részletekért.')
+    ttk.Label(win,textvariable=info,wraplength=780).pack(side='bottom',anchor='w',padx=12,pady=6)
+    view=table(win,[('Munkalap',160),('Forrás',90),('Mérés',70),('Darab',70),('Jellemző',88),('Megjegyzés',520)])
+    valid=[]
+    for i,r in enumerate(rows):
+        if r['ready']:
+            valid.append(str(i))
+        view.insert('','end',iid=str(i),values=(r['sheet'],r['parser'],r['runs'],r['ids'],r['chars'],
+                    ' • '.join(r['issues']) or 'Rendben'),tags=('error' if not r['ready'] else 'alt' if i%2 else '',))
+    if valid:
+        view.selection_set(*valid)
+    def details(event):
+        if view.focus():
+            r=rows[int(view.focus())]
+            info.set(r['sheet']+'  •  '+(' • '.join(r['issues']) or 'Rendben'))
+    view.bind('<<TreeviewSelect>>',details)
+    answer=None
+    def accept():
+        nonlocal answer
+        chosen=[int(i) for i in view.selection() if i in valid]
+        if valid and not chosen:
+            messagebox.showwarning('Munkalapok','Válassz legalább egy feldolgozható lapot.',parent=win)
+            return
+        answer=chosen
+        win.destroy()
+    btn(bar,'Mégse',win.destroy)
+    if valid:
+        btn(bar,'Mind kijelölése',lambda:view.selection_set(*valid))
+    btn(bar,'Kijelöltek feldolgozása' if valid else 'Csak az összesítőt kérem',accept,True,'right')
+    root.wait_window(win)
+    return answer
+
+
+def source_choice(root,data):
+    title,details,options=data
+    win=modal(root,title,880,540)
+    ttk.Label(win,text=title,style='Head.TLabel').pack(anchor='w',padx=12,pady=8)
+    bar=ttk.Frame(win)
+    bar.pack(side='bottom',fill='x',padx=10,pady=8)
+    box=ScrolledText(win,wrap='word',height=7,font=('Consolas',10))
+    box.pack(fill='x',padx=10)
+    box.insert('end',details)
+    box.configure(state='disabled')
+    view=table(win,[('Válassz egy lehetőséget',800)],height=6)
+    view.configure(selectmode='browse')
+    for i,(_,label) in enumerate(options):
+        view.insert('','end',iid=str(i),values=(label,))
+    answer=None
+    def accept():
+        nonlocal answer
+        if not view.selection():
+            messagebox.showinfo(title,'Jelöld ki, melyik lehetőséget kéred.',parent=win)
+            return
+        answer=options[int(view.selection()[0])][0]
+        win.destroy()
+    btn(bar,'Futás megszakítása',win.destroy)
+    btn(bar,'Tovább',accept,True,'right')
+    root.wait_window(win)
+    return answer
+
+
 def generate(j, items, dest, ask):
     """Call the original converters and generators only in private output folders."""
     import dcl_groupper_for_randr as group
-    import dcl_from_traceymain as tracey
     src = items[0]
     root = dest/'DCL'
     base = src if src.is_dir() else src.parent
@@ -465,15 +598,20 @@ def generate(j, items, dest, ask):
             trial.gravir=trial.strict=False
             return build_reports(trial,root,ask)
         return csv_study.generate(j,src,dest,ask,build_trial)
-    if j.source==0:
-        tracey.main(['--target',str(getattr(j,'trace_target',50)),'--root',str(base),'--input',str(src),'--output',str(root),'--quiet','--no-pause'])
-    elif j.source==1:
-        convert=runpy.run_path(str(Path(__file__).with_name(WIDE)))['convert']
-        convert(src,root,j.sheet or None)
-    elif j.source in (2,3):
+    if j.source in (0,1):
+        raise ValueError('Excelhez a munkalapok ellenőrzésével indítsd a feldolgozást.')
+    if j.source in (2,3):
         files=items if j.source==2 else dcls(src)
         if not files:
             raise ValueError('A mappában nincs .dcl. Ha almappákban vannak, válaszd a Csoportosított DCL gombot.')
+        if not hasattr(j,'caption') and not getattr(j,'check_only',False):
+            from collections import Counter
+            if all(group.TRACE_STEM.fullmatch(f.stem) for f in files):
+                counts=Counter(group.filename_parts(p)[0] for p in files)
+                if not j.rr and len(counts)==10 and set(counts.values())<={9,10}:
+                    raise ValueError('Ugyanaz a tíz darab 9–10 alkalommal. Ellenőrizd az R&R módot.')
+                if j.rr and len(counts)==len(files):
+                    raise ValueError('Minden gyári szám csak egyszer szerepel. Ellenőrizd a Cpk módot.')
         if j.rr and len(files)==100:
             if any(f.is_symlink() or not f.is_file() or f.suffix.lower()!='.dcl' for f in files):
                 raise ValueError('Hiányzó vagy hibás DCL-fájl.')
@@ -484,6 +622,8 @@ def generate(j, items, dest, ask):
         else:
             stage_files(files,root)
     else:
+        if not j.rr and (src/'rr_grouping_manifest.csv').is_file():
+            raise ValueError('Ez egy R&R-kiosztás. Válaszd az R&R módot.')
         rounds={name for n in range(1,11) for name in (str(n), f'{n:02}')}
         folders=sorted(p for p in src.iterdir() if p.is_dir() and not p.is_symlink()
                        and (p.name in rounds if j.rr else bool(dcls(p))))
@@ -610,7 +750,7 @@ def chroma_review(job, root, ask):
             options.append((name,x,y,len(first)*len(files)))
         allowed={row[0] for row in options}
         selected=set()
-        label=str(job.paths[0].parent if job.source==2 else job.paths[0])
+        label=getattr(job,'caption',str(job.paths[0].parent if job.source==2 else job.paths[0]))
         if folder!=root:
             label+=f'  /  {folder.relative_to(root)}'
         if not checking and (options or problems):
@@ -727,7 +867,7 @@ def build_reports(j,root,ask):
             number+=1
             if getattr(j,'prompt_headers',False):
                 source=j.paths[0]
-                caption=str(source.parent if j.source==2 else source)
+                caption=getattr(j,'caption',str(source.parent if j.source==2 else source))
                 if number<=len(folders) and folders[number-1]!=Path('.'):
                     caption+=f'  /  {folders[number-1]}'
                 values=ask('header',(caption,bool(mark)))
@@ -857,7 +997,14 @@ def run_jobs(j, notify, ask):
         src=items[0]
         dest=run/f'{i:03}'
         dest.mkdir()
-        label=src.name if j.audit else 'CSV PRÓBA · '+src.name if kind==CSV_KIND else f'{SOURCES[kind]}  ·  {src.parent.name if kind==2 else src.name}'
+        if j.audit:
+            label=src.name
+        elif kind in (0,1):
+            label=f'Excel  •  {src.name}  •  Munkalapok ellenőrzése…'
+        elif kind==CSV_KIND:
+            label='CSV PRÓBA · '+src.name
+        else:
+            label=f'{SOURCES[kind]}  ·  {src.parent.name if kind==2 else src.name}'
         notify('step',(i,len(jobs),label))
         with (dest/'naplo.txt').open('w',encoding='utf-8') as log:
             def prompt(kind,data):
@@ -888,6 +1035,9 @@ def run_jobs(j, notify, ask):
                         notify('result',(result,summary))
                     else:
                         study=SimpleNamespace(**{**vars(j),'source':kind,'paths':items})
+                        if kind in (0,1):
+                            failed+=excel_reports(study,src,dest,prompt,notify)
+                            continue
                         for result in generate(study,items,dest,prompt):
                             notice='Hiányos vizsgálat is engedélyezve. ' if getattr(j,'incomplete',False) else ''
                             note=getattr(study,'chroma_note','')
@@ -920,7 +1070,8 @@ def worker(j,conn):
         return answer
     try:
         errors=run_jobs(j,send,ask)
-        send('done',f'Befejezve. Hibás bemenetek száma: {errors}.' if errors else ('Bemenet ellenőrizve. Riport nem készült.' if getattr(j,'check_only',False) else 'Elkészült az összes fájl.'))
+        send('done',f'Befejezve. Hibás vagy nem feldolgozható bemenetek száma: {errors}.' if errors else
+             ('Bemenet ellenőrizve. Riport nem készült.' if getattr(j,'check_only',False) else 'Befejezve. Nézd meg az eredménylistát.'))
     except Stopped:
         send('done','Megszakítva. A már elkészült másolatok megmaradtak.')
     except (Exception,SystemExit) as exc:
@@ -1321,6 +1472,10 @@ Ha a teszterből most szedted ki az adatot, fent válaszd a RIPORT KÉSZÍTÉSE 
 
 Ha van egy Tracey meg egy Wide Exceled, mind a kettőt hozzáadhatod. Külön futnak. Az egy mappából kijelölt .dcl-ek viszont együtt mennek. Tallózd be a bázis Excelt, válassz célmappát, aztán lent kattints a Cpk-riport készítése vagy az R&R-riport készítése gombra.
 
+Excelhez az automatikus felismerést válaszd. A program minden lapnál kiírja, hány mérés készült és hány külön darabról. Egy lap egy vizsgálat. Ha az ötven méréshez csak huszonkilenc gyári szám van, akkor nincs ötven külön darabod. Cpk-nál eldöntheted, az első vagy az utolsó mérést kéred darabonként. Ha nem tudod, melyik érvényes, hagyd ki a lapot.
+
+Ha ugyanahhoz a jellemzőhöz két előírás tartozik, nézd meg a rajzot. Csak az igazolt határt válaszd. Ha nincs ilyen, hagyd meg a nyers adatot. A sheets.csv megmutatja, mi lett a lapokkal, a decisions.csv pedig azt, milyen döntés alapján készült a riport.
+
 Indítás után felugrik a fejléc. Cpk-nál a termék megnevezését és a mérőeszköz azonosítóját írd be. R&R-nél a termék neve, azonosítója és a mérőeszköz neve kell. Ha mindegyikhez ugyanaz megy, pipáld be, és ebben a futásban többet nem kérdez. A CSV-próbánál is kéri ezeket, a próba jelölése megmarad.
 
 Ha kész a riport, nyisd meg Excelben, Ctrl+Alt+F9, mentés, bezárás. Aztán AUDIT → Cpk vagy R&R → Excel hozzáadása. Ctrl-lal többet is kijelölhetsz. Korábban auditált példány is jó, ha benne vannak a mérések. Elsőre hagyd a Csak ellenőrzésen.
@@ -1333,7 +1488,7 @@ Két mérés felcserélődött? Fogd meg az egyiket és húzd a másikra. Ha egy
 
 A További beállítások alatt a Csak a bemenet ellenőrzése végignézi a méréseket. A célmappában napló, másolatok és ellenőrző fájlok lesznek, riport nem. Ha hiányzik egy kör, csak akkor engedd a hiányos R&R-t, ha tudod, melyik hely marad üresen. Hiányos alapmérésből ne adj ki eredményt.
 
-Azonos alsó és felső határnál a Normál megtartja a mérést. A Régi – elfogadás most ugyanezt csinálja. A Szigorú megáll. Ha egy jellemzőnél eltér az előírás, kérdezhet a program, megtarthatod csak a nyers adatot vagy kihagyhatod a jellemzőt. Ez a döntés az egész futásra szól. A Tracey darabszáma csak támpont, egyetlen mérést sem pótol.
+Azonos alsó és felső határnál a Normál megtartja a mérést. A Régi – elfogadás most ugyanezt csinálja. A Szigorú megáll. Ha egy jellemzőnél eltér az előírás, kérdezhet a program, megtarthatod csak a nyers adatot vagy kihagyhatod a jellemzőt. Ez a döntés az egész futásra szól. A várt darabszámot munkalaponként nézzük. A hiányzó méréseket nem pótoljuk.
 
 Auditnál a Fájllista megmutatja, mi kerül sorra. Cpk-nál megadhatod a mérési lap pontos nevét. A Cpk-cél soronként az eltérőkhöz egyenként kér minimumot. Ha üresen hagyod az alapcélt, a határhoz 0,02-t adunk. Amikor már egy konkrét sorról kérdez, töröld ki a számot és nyomj Entert, ha kihagynád. Ha a próba több mint 0,03-mal a minimum fölé megy, még mentés előtt eldöntheted, megtartod-e.
 
@@ -1695,10 +1850,10 @@ class Desktop:
             if csv_mode:
                 btn(line(self.left),'+ CSV hozzáadása',lambda:self.add(CSV_KIND),True)
             else:
-                for kinds in ((0,1),(2,3,4)):
-                    row=line(self.left,1)
-                    for kind in kinds:
-                        btn(row,'+ '+SOURCES[kind],lambda k=kind:self.add(k))
+                btn(line(self.left,1),'+ Excel • automatikus felismerés',lambda:self.add(0),True)
+                row=line(self.left,1)
+                for kind in (2,3,4):
+                    btn(row,'+ '+SOURCES[kind],lambda k=kind:self.add(k))
         bar=line(self.left)
         if audit:
             btn(bar,'Excel hozzáadása',self.add,True)
@@ -1770,7 +1925,8 @@ class Desktop:
         else:
             self.field('Excel-sablon',self.template[rr],browse='xlsx')
             self.field('Tűrés JSON',self.policy,browse='json')
-            self.field('Wide lap neve',self.sheet)
+            self.field('Wide lap (opció)',self.sheet)
+            self.tip(self.right,'A Tracey és Wide lapokat felismerjük. Üresen minden mérési lapot külön vizsgálunk.')
             if rr:
                 self.field('Idősorrend',self.time,list(TIMES))
             ttk.Checkbutton(self.right,text='Chroma ellenőrzése és X/Y bontás felajánlása',
@@ -1794,14 +1950,15 @@ class Desktop:
                 if self.more.get():
                     self.field('Határok',self.limits_mode,list(LIMIT_MODES))
                     self.field('Eltérésnél',self.mismatch,list(MISMATCH))
-                    self.field('Tracey cél (db)',self.trace_target)
-                    self.tip(self.right,'Várt darabszám laponként. A program nem egészíti ki a mintát.')
+                    if not rr:
+                        self.field('Várt darab (Cpk)',self.trace_target)
+                        self.tip(self.right,'Várt darabszám Excel-laponként. A program nem egészíti ki a mintát.')
                     if rr:
                         ttk.Checkbutton(self.right,text='Hiányos R&R engedélyezése előnézethez',variable=self.incomplete).pack(anchor='w')
                     btn(line(self.right),'Csak a bemenet ellenőrzése',lambda:self.start(True))
                     self.tip(self.right,'Sablon nélkül is fut. A célmappába napló és ellenőrző fájlok kerülnek.')
                 else:
-                    self.tip(self.right,f'{self.limits_mode.get()}  •  {self.mismatch.get()}  •  Tracey {self.trace_target.get()} db'+
+                    self.tip(self.right,f'{self.limits_mode.get()}  •  {self.mismatch.get()}'+('' if rr else f'  •  Cpk {self.trace_target.get()} db')+
                              ('  •  Hiányos R&R engedélyezve' if rr and self.incomplete.get() else ''))
 
     def list_reports(self):
@@ -1838,7 +1995,7 @@ class Desktop:
             source=SOURCES.index(self.source.get())
         else:
             self.source.set(SOURCES[source])
-        title='Riport hozzáadása' if self.audit.get() else SOURCES[source]+' hozzáadása'
+        title='Riport hozzáadása' if self.audit.get() else 'Excel hozzáadása' if source<2 else SOURCES[source]+' hozzáadása'
         if self.audit.get() or source<2:
             paths=filedialog.askopenfilenames(title=title,filetypes=[('Excel','*.xlsx')])
         elif source==2:
@@ -1861,7 +2018,7 @@ class Desktop:
                 values=(entry.name,str(entry.parent))
             else:
                 kind,p=entry
-                values=('CSV-próba' if kind==CSV_KIND else SOURCES[kind],p.name,str(p.parent))
+                values=('CSV-próba' if kind==CSV_KIND else 'Excel • automatikus' if kind<2 else SOURCES[kind],p.name,str(p.parent))
             self.list.insert('','end',iid=str(i),values=values,tags=('alt' if i%2 else '',))
         count=f'{len(self.queue)} forrás a listán'
         if not audit:
@@ -1985,7 +2142,11 @@ class Desktop:
                     return
                 else:
                     try:
-                        if kind=='chroma':
+                        if kind=='sheets':
+                            reply=sheet_dialog(self.root,x)
+                        elif kind=='source_choice':
+                            reply=source_choice(self.root,x)
+                        elif kind=='chroma':
                             reply=chroma_dialog(self.root,x)
                         elif kind=='grid':
                             reply=grid_dialog(self.root,x)
